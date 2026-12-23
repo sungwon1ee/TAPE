@@ -20,6 +20,7 @@ import { lacquer } from "./finish";
 import { TAPES, type TapeInfo } from "./library";
 import { Player } from "./player";
 import { Screen } from "./screen";
+import { haptics } from "./haptics";
 import { sound } from "./sound";
 import { softShadows } from "./shadow";
 import { Spring } from "./spring";
@@ -275,6 +276,8 @@ function push(point: THREE.Vector3, normal: THREE.Vector3, force: number) {
 }
 
 let lcdAngle = 0, lcdGoal = 0, lcdVelocity = 0, lcdTick = 0, lcdHeld = false;
+/** The swing the hand was last told about. */
+let feltSwing = { goal: 0, held: false, at: 0 };
 function swingLcd(open: boolean) {
   lcdGoal = open ? Camcorder.LCD_OPEN : 0;
   if (view === "home" && portrait()) look("home");
@@ -303,6 +306,7 @@ async function moveDoor(open: boolean) {
     sound.servo(0.55, 190, 150);
     await pause(380);
     sound.latch(true);
+    haptics.doorDrop();
     doorSpring.target = Camcorder.DOOR_OPEN;
     await pause(480);
   } else {
@@ -366,6 +370,7 @@ const railUp = (length: number) => new THREE.Vector3(0, length, 0).transformDire
 async function takeOut(c: (typeof cassettes)[number]) {
   // The catch lets go and it springs up, then the hand draws it out and away without stopping.
   sound.cassette();
+  haptics.rails(0.42, 0.15, true);
   doorSpring.v += 0.7;
   await slide(c.node, 0.55, 0.08, "power3.out");
   await pause(70);
@@ -385,6 +390,7 @@ async function putIn(c: (typeof cassettes)[number]) {
   const [route] = plan([{ a: poseOf(c.node), b: above, into: railUp(3), ease: (t) => 1 - Math.cos((t * Math.PI) / 2) }], 0.75, others(c));
   await travel(c.node, route);
   cam.door.attach(c.node);
+  haptics.rails(0.27);
   await slide(c.node, 0.6, 0.27, "none");
   // The thumb draws back a little, then drives it home.
   sound.clunk(0.17);
@@ -478,7 +484,7 @@ function pressDown(name: PartName, bias = 0) {
   const b = cam.buttons[name];
   b.spring.target = name === "zoom" ? bias : 1;
   if (name === "rec") { sound.recDown(); setTimeout(() => deck.record(), 45); }
-  else if (name === "zoom") sound.hingeTick(1);
+  else if (name === "zoom") { haptics.detent(); sound.hingeTick(1); }
   else if (name === "dial") turnDial(bias < 0 ? -1 : 1);
   else {
     sound.keyDown();
@@ -752,8 +758,13 @@ function tick(now: number) {
   ticks++;
 
   // LCD: a stiff friction hinge that follows the hand and clicks at both ends.
-  const before = lcdAngle;
-  lcdAngle += (lcdGoal - lcdAngle) * (1 - Math.exp(-dt * (lcdHeld ? 22 : 7.5)));
+  const before = lcdAngle, rate = lcdHeld ? 22 : 7.5;
+  // Under the finger the swing changes all the time, but the motor needs a moment for each stroke.
+  if ((lcdGoal !== feltSwing.goal || lcdHeld !== feltSwing.held) && (!lcdHeld || now - feltSwing.at > 30)) {
+    feltSwing = { goal: lcdGoal, held: lcdHeld, at: now };
+    haptics.hinge(lcdAngle, lcdGoal, rate);
+  }
+  lcdAngle += (lcdGoal - lcdAngle) * (1 - Math.exp(-dt * rate));
   if (Math.abs(lcdGoal - lcdAngle) < 0.002) lcdAngle = lcdGoal;
   lcdVelocity = Math.abs(lcdAngle - before) / Math.max(dt, 0.001);
   lcdTick += Math.abs(lcdAngle - before);
@@ -775,7 +786,9 @@ function tick(now: number) {
   for (const r of cam.reels) r.rotation.x -= deck.reelSpeed * dt * 2.4;
 
   // Zoom runs only while the rocker is held, at the speed it is pushed.
+  const zoomed = deck.zoom;
   if (held?.name === "zoom" && deck.power === "camera") deck.zoom = clamp(deck.zoom - held.bias * Math.abs(held.bias) * dt * 0.55, 0, 1);
+  haptics.zoom(deck.zoom === zoomed ? 0 : Math.abs(held?.bias ?? 0));
   lensSpring.target = 50 * Math.pow(0.16, deck.zoom);
   lensCamera.fov = clamp(lensSpring.step(dt), 6, 55);
   cam.turnZoomRing(deck.zoom * 1.7);

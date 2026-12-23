@@ -168,7 +168,8 @@ class Sound {
     this.strike([[1800, 0.02, 0.17], [640, 0.034, 0.22], [210, 0.04, 0.2]], { f: 3000, q: 0.9, decay: 0.014, gain: 0.7 }, 0.055);
   }
 
-  hingeTick(speed: number) { haptics.detent(); this.strike([[420 + Math.random() * 120, 0.018, 0.025]], { f: 1300 + Math.random() * 500, q: 3, decay: 0.025, gain: 0.07 }, 0, Math.min(1.6, 0.4 + speed)); }
+  /** Heard tooth by tooth; the hand gets the whole swing from haptics.hinge(). */
+  hingeTick(speed: number) { this.strike([[420 + Math.random() * 120, 0.018, 0.025]], { f: 1300 + Math.random() * 500, q: 3, decay: 0.025, gain: 0.07 }, 0, Math.min(1.6, 0.4 + speed)); }
   latch(open: boolean) {
     if (open) haptics.latchOpen(); else haptics.latchClose();
     if (this.take(open ? "latchOpen" : "latchClose")) return;
@@ -220,7 +221,7 @@ class Sound {
 
   /** Geared loading mechanism: a whine whose pitch follows the load, plus teeth. */
   servo(duration: number, from = 170, to = 230) {
-    haptics.motor(duration);
+    haptics.servo(duration);
     const ctx = this.ctx;
     if (!ctx || this.take("servo", 0, duration)) return;
     const t = ctx.currentTime;
@@ -249,7 +250,7 @@ class Sound {
   /** Continuous transport: 0 stops, 1 is play speed, about 6 is shuttle. */
   motor(speed: number) {
     // Winding is felt; at play speed the machine is too smooth for that, and it would spoil the clip.
-    if (speed > 2) haptics.motor(1.2, 0.45); else haptics.motorOff();
+    haptics.wind(speed > 2);
     const ctx = this.ctx;
     if (!ctx) return;
     if (this.samples.has("motorPlay") && this.samples.has("motorWind"))
