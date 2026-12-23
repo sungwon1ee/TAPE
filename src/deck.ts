@@ -279,6 +279,7 @@ export class Deck {
     const lines: Line[] = [{ col: 0, row: LAST - 1, s: sign("▣"), align: "right" }];
     if (!this.tape && now % 1000 < 600) lines.push({ col: 0, row: 5, s: `${sign("▤")} ${sign("▲")}`, align: "center" });
     if (now < this.noticeUntil) lines.push({ col: 0, row: 7, s: this.notice, align: "center" });
+    else if (this.showingVideo && this.player.mutedByBrowser) lines.push({ col: 0, row: 7, s: "TAP FOR SOUND", align: "center" });
     if (now < this.volumeUntil) {
       const level = Math.round(this.level * 10);
       lines.push({ col: 0, row: LAST - 3, s: "VOL" }, { col: 0, row: LAST - 2, s: sign("|".repeat(level) + "·".repeat(10 - level)) });

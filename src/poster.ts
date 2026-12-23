@@ -16,11 +16,23 @@ const load = (src: string) => new Promise<HTMLImageElement>((ok, no) => {
   i.onerror = no;
   i.src = src;
 });
-/** A frame from one of the clips, straight from YouTube. The room must open even if it never arrives. */
-export const still = (id: string, size: string) => Promise.race([
-  load(`https://i.ytimg.com/vi/${id}/${size}.jpg`).catch(() => null),
-  new Promise<null>((r) => setTimeout(r, 4000, null)),
-]);
+const frames = new Map<string, Promise<HTMLImageElement | null>>();
+/** A frame from one of the clips, straight from YouTube, however long it takes. Null once every try has failed. */
+export function frame(id: string, size: string) {
+  const path = `vi/${id}/${size}.jpg`;
+  let f = frames.get(path);
+  if (!f) frames.set(path, f = (async () => {
+    for (const [host, wait] of [["i.ytimg.com", 0], ["img.youtube.com", 500], ["i.ytimg.com", 3000]] as const) {
+      await new Promise((r) => setTimeout(r, wait));
+      const img = await load(`https://${host}/${path}`).catch(() => null);
+      if (img) return img;
+    }
+    return null;
+  })());
+  return f;
+}
+/** The same for those who cannot wait: the room must open even if it never arrives. */
+export const still = (id: string, size: string) => Promise.race([frame(id, size), new Promise<null>((r) => setTimeout(r, 4000, null))]);
 type P = [number, number];
 
 /** Polygon with rounded corners, sampled finely enough to be warped afterwards. */
@@ -173,12 +185,38 @@ export function cracks(x: CanvasRenderingContext2D, w: number, h: number, cols: 
 const TODDLER: P[] = [[246, 54], [278, 43], [308, 52], [322, 84], [332, 112], [364, 112], [364, 144], [340, 178], [318, 184], [320, 250], [326, 298], [308, 322], [282, 334], [278, 370], [236, 370], [230, 316], [210, 304], [222, 240], [200, 168], [205, 110], [230, 96], [234, 70]];
 const DAISY: P[] = [[440, 246], [432, 301], [389, 335], [342, 365], [288, 351], [249, 316], [213, 274], [219, 219], [238, 166], [290, 145], [342, 133], [396, 147], [425, 195]];
 
-export async function poster() {
+const FRAMES = [
+  ["cBTxMxKprB8", "sddefault"], ["S1xaMPlMt54", "sddefault"], ["YPnn8Ms6naw", "hqdefault"], ["8N5wQeTcxDE", "maxresdefault"],
+  ["me1mDncrXQc", "hqdefault"], ["jPEaSiOp4OY", "maxresdefault"], ["4XYeZvk7S7w", "maxresdefault"], ["fplrBxQLAHg", "sddefault"],
+];
+
+/** The poster, printed again if frames turn up after the room has opened. `hang` sees every print. */
+export async function poster(hang: (print: THREE.Group) => void) {
+  const wall = new THREE.Group();
+  const put = (images: (HTMLImageElement | null)[]) => {
+    for (const old of [...wall.children]) {
+      wall.remove(old);
+      old.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        for (const t of [o.material.map, o.material.bumpMap]) t?.dispose();
+        o.geometry.dispose();
+        o.material.dispose();
+      });
+    }
+    const print = paste(images);
+    hang(print);
+    wall.add(print);
+  };
+  const first = await Promise.all(FRAMES.map(([id, size]) => still(id, size)));
+  put(first);
+  if (first.includes(null)) void Promise.all(FRAMES.map(([id, size]) => frame(id, size))).then((all) => {
+    if (all.some((img, i) => img && !first[i])) put(all);
+  });
+  return wall;
+}
+
+function paste([grass, toddler, daisy, sunset, blossom, balloons, ride, shiba]: (HTMLImageElement | null)[]) {
   const group = new THREE.Group();
-  const [grass, toddler, daisy, sunset, blossom, balloons, ride, shiba] = await Promise.all([
-    still("cBTxMxKprB8", "sddefault"), still("S1xaMPlMt54", "sddefault"), still("YPnn8Ms6naw", "hqdefault"), still("8N5wQeTcxDE", "maxresdefault"),
-    still("me1mDncrXQc", "hqdefault"), still("jPEaSiOp4OY", "maxresdefault"), still("4XYeZvk7S7w", "maxresdefault"), still("fplrBxQLAHg", "sddefault"),
-  ]);
   const w = W * PX, h = H * PX, [c, x] = canvas(w, h);
   x.fillStyle = "#6f6e6b";
   x.fillRect(0, 0, w, h);

@@ -68,7 +68,11 @@ const scan = (name: string, w: number, h: number, repeat: [number, number]) => {
   m.receiveShadow = true;
   return m;
 };
-const wall = await poster();
+// Walls and paper take less of the room's bounce than the machine, which keeps the leaf shadows deep.
+const dim = (part: THREE.Object3D) => part.traverse((o) => {
+  if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: scene.environment, envMapIntensity: 0.4 });
+});
+const wall = await poster(dim);
 const sweep = scan("beige_wall_001", 124, 220, [2.4, 4.3]);
 sweep.material.color.set("#eef0f2").multiplyScalar(1.5);
 sweep.position.set(2, 60, -30.2);
@@ -78,10 +82,7 @@ desk.rotation.x = -Math.PI / 2;
 desk.position.set(0, FLOOR, 40);
 const plain = bareWalls(sweep.material);
 scene.add(wall, sweep, desk, plain);
-// Walls and paper take less of the room's bounce than the machine, which keeps the leaf shadows deep.
-for (const part of [wall, sweep, desk, plain]) part.traverse((o) => {
-  if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: scene.environment, envMapIntensity: 0.4 });
-});
+[sweep, desk, plain].forEach(dim);
 
 // Late sun through a window, and the blue-grey daylight that fills its shadows.
 const sun = new Sun();
@@ -541,6 +542,7 @@ function release() {
       if (lcdGoal < 0.35) swingLcd(false);
       else if (lcdGoal > 1.1) void (deck.power === "camera" ? swingLcd(true) : openToWatch());
     } else if (!deck.lcdOpen) void (deck.power === "camera" ? swingLcd(true) : openToWatch());
+    else if (h.screen && player.mutedByBrowser) return; // this touch is for the sound
     else if (h.screen || view !== "screen") look(view === "screen" ? "home" : "screen");
   } else if (h.name === "door") {
     if (doorSpring.target > 0 && !deck.doorBusy) void moveDoor(false);
@@ -554,7 +556,7 @@ renderer.domElement.addEventListener("pointerleave", () => { if (!held) hover(nu
 renderer.domElement.addEventListener("click", (e) => {
   if (tapeAt && Math.hypot(e.clientX - tapeAt[1], e.clientY - tapeAt[2]) < 10) void changeTape(TAPES[tapeAt[0]]);
   tapeAt = null;
-  if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5 && view !== "home" && !deck.doorBusy) look("home");
+  if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5 && view !== "home" && !deck.doorBusy && !player.mutedByBrowser) look("home");
   downAt = null;
 });
 

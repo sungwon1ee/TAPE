@@ -5,6 +5,9 @@ import { CSS3DObject } from "three/examples/jsm/renderers/CSS3DRenderer.js";
 /** Old clips differ wildly in loudness and YouTube does not say by how much, so there is a ceiling. */
 export const LOUDEST = 85;
 
+/** iPhones and iPads stop a clip whose sound comes on without a touch. */
+const TOUCH_FIRST = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 const W = 680, H = 510;
 /** Room above and below the footage where YouTube puts its title and logo. */
 const MARGIN = 130;
@@ -69,13 +72,26 @@ export class Player {
   private settle = 0;
   private guard = 0;
   private hold = 0;
+  private unmuted = -Infinity;
+  /** Clips run without sound until the viewer touches the page. */
+  private silent = TOUCH_FIRST;
 
   constructor() {
+    addEventListener("click", () => {
+      if (!this.mutedByBrowser) return;
+      this.silent = false;
+      this.fadeIn(500);
+    });
+    // A phone stops the clip when the page goes out of sight.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && this.fresh) this.yt?.playVideo?.(); });
     const box = document.createElement("div");
     box.className = "tube";
     box.append(document.createElement("div"));
     this.object = new CSS3DObject(box);
   }
+
+  /** True while a clip is running that the next touch gives its sound. */
+  get mutedByBrowser() { return this.silent && this.clean && this.held === null && this.volume > 0; }
 
   prepare() {
     return (this.ready ??= new Promise<YT.Player>((resolve, reject) => {
@@ -88,6 +104,7 @@ export class Player {
             onReady: () => resolve(this.yt!),
             onStateChange: ({ data }) => {
               if (data === YT.PlayerState.PLAYING) this.started();
+              if (data === YT.PlayerState.PAUSED) this.stopped();
               if (data === YT.PlayerState.ENDED && this.held === null && !this.fresh) { this.quit(); this.onEnded(); }
             },
             onError: () => { this.quit(); this.onFail(); },
@@ -153,13 +170,25 @@ export class Player {
     }, 4000);
   }
 
+  /** The browser, not the viewer, stopped the clip: carry on without sound rather than show a frozen frame. */
+  private stopped() {
+    if (!this.clean || this.held !== null) return;
+    if (!TOUCH_FIRST && performance.now() - this.unmuted > 1500) return;
+    this.quit();
+    this.silent = true;
+    this.fresh = true;
+    this.yt!.mute();
+    this.yt!.playVideo();
+  }
+
   /** Sound swells up instead of jumping in, which leaves time to turn a loud clip down. */
   private fadeIn(ms: number) {
     clearInterval(this.fade);
-    if (this.volume === 0) return;
+    if (this.volume === 0 || this.silent) return;
     const yt = this.yt!, since = performance.now();
     yt.setVolume(Math.round(this.volume * 0.1));
     yt.unMute();
+    this.unmuted = since;
     this.fade = window.setInterval(() => {
       const t = Math.min(1, (performance.now() - since) / ms);
       yt.setVolume(Math.round(this.volume * (0.1 + 0.9 * t * t)));
@@ -216,7 +245,7 @@ export class Player {
     this.volume = Math.max(0, Math.min(LOUDEST, this.volume + by));
     clearInterval(this.fade);
     this.yt?.setVolume?.(this.volume);
-    if (this.volume > 0 && this.clean && this.held === null) this.yt?.unMute?.();
+    if (this.volume > 0 && !this.silent && this.clean && this.held === null) this.yt?.unMute?.();
     return this.volume;
   }
 }

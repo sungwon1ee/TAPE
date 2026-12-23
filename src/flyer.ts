@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import { canvas, grain } from "./art";
 import type { Camcorder } from "./camcorder";
-import { cracks, develop, photocopy, still } from "./poster";
+import { cracks, develop, frame, photocopy, still } from "./poster";
 
 type P = [number, number];
+
+const CLIP = ["4XYeZvk7S7w", "sddefault"] as const;
+void frame(...CLIP); // sent for early, before a phone is busy with its first look at the room
 
 let seed = 97;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -111,7 +114,13 @@ function cutOut(photo: HTMLCanvasElement, out: HTMLCanvasElement) {
 
 /** Prints the sheet newcomers are handed: a photocopied frame of one clip, and the camcorder pasted over its edge. */
 export async function flyer(page: HTMLCanvasElement, cut: HTMLCanvasElement, renderer: THREE.WebGLRenderer, cam: Camcorder, environment: THREE.Texture | null) {
-  const picture = await still("4XYeZvk7S7w", "sddefault");
+  const picture = await still(...CLIP);
+  const print = (img: HTMLImageElement | null) => compose(page, cut, renderer, cam, environment, img);
+  print(picture);
+  if (!picture) void frame(...CLIP).then((late) => { if (late) print(late); });
+}
+
+function compose(page: HTMLCanvasElement, cut: HTMLCanvasElement, renderer: THREE.WebGLRenderer, cam: Camcorder, environment: THREE.Texture | null, picture: HTMLImageElement | null) {
   cutOut(shoot(renderer, cam, environment, picture), cut);
   const w = (page.width = 1000), h = (page.height = 620), x = page.getContext("2d")!;
   x.fillStyle = "#6f6e6b";
