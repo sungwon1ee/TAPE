@@ -60,7 +60,7 @@ const LETTERS: Record<string, [number, number, number][][]> = {
   E: [[[0, 0, .06], [1, 0, .06], [.97, .31, .08], [.52, .27, .04], [.52, .36, .04], [.88, .38, .06], [.88, .6, .06], [.52, .62, .04], [.52, .71, .04], [1, .67, .08], [1, 1, .06], [0, 1, .06]]],
 };
 
-function title(x: CanvasRenderingContext2D, left: number, top: number, w: number, h: number) {
+export function title(x: CanvasRenderingContext2D, left: number, top: number, w: number, h: number) {
   const widths = [0.25, 0.27, 0.25, 0.23], gap = 0.006;
   let at = 0;
   [..."TAPE"].forEach((ch, i) => {

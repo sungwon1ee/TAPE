@@ -3,17 +3,15 @@
 @import "@fontsource/caveat/latin-400.css";
 @import "@fontsource/black-han-sans";
 
-:root { --grain: none; --notch: env(safe-area-inset-left, 0px); color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
+:root { --grain: none; --notch: env(safe-area-inset-left, 0px); color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --spring: cubic-bezier(0.3, 1.5, 0.5, 1); --above: 0px; --below: 0px; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #b9b2a4; color: var(--ink); }
-#stage, #stage > *, #lines, #callouts { position: fixed; inset: 0; }
+#stage, #stage > *, #callouts { position: fixed; inset: 0; }
 /* On an iPhone the set runs on behind Safari's bars. Safari only draws there what scrolls with the page, so the page stands a little scrolled. */
 .bleed, .bleed body { height: auto; overflow: visible; }
 .bleed #stage { position: relative; inset: auto; overflow: hidden; }
 .bleed #stage > * { position: absolute; inset: auto; left: 0; top: 0; }
 .bleed #intro::backdrop { position: absolute; inset: 0 0 auto; height: var(--set); }
-#stage { opacity: 0; transition: opacity 0.7s; }
-.ready #stage { opacity: 1; }
 #stage canvas, #touch { touch-action: none; }
 /* The switch an iPhone ticks with, over the canvas (src/haptics.ts). */
 #touch { appearance: none; width: 100%; height: 100%; opacity: 0; }
@@ -22,57 +20,110 @@ button, a { touch-action: manipulation; }
 .tube { width: 680px; height: 510px; overflow: hidden; background: #000; box-shadow: 0 0 0 70px #000; }
 .tube iframe { position: absolute; left: 50%; top: 50%; translate: -50% -50%; max-width: none; border: 0; pointer-events: none; }
 
-/* Everything on screen is a snip of the same white or yellow paper. */
-#lines, #callouts { pointer-events: none; opacity: 0; transition: opacity 0.35s; }
-.ready[data-view="home"] #lines, .ready[data-view="home"] #callouts { opacity: 1; transition-delay: 0.5s; }
-#lines { width: 100%; height: 100%; }
-#lines, #callouts button, #hint, #slip { filter: drop-shadow(0 2px 2px #1a0f0855); }
-#callouts button, #hint, #slip, #about { background-image: var(--grain) !important; background-size: 256px; background-blend-mode: multiply; }
-#lines path { fill: var(--paper); }
-#callouts button { position: absolute; left: 0; top: 0; white-space: nowrap; border: 0; cursor: pointer; pointer-events: auto; font: 18px/1 var(--bold); color: var(--ink); background: var(--paper); padding: 10px 15px 11px; clip-path: polygon(0 9%, 62% 0, 100% 7%, 98% 93%, 41% 100%, 2% 94%); }
-#callouts button[hidden], #slip[hidden], #hint:empty { display: none; }
-@media (hover: hover) { #callouts button:hover, #about:hover { background: var(--yellow); } }
-#callouts button:focus-visible { background: var(--yellow); outline: 0; }
+/* Everything on screen is a snip of the same white or yellow paper. The shadow sits outside the cut, or the scissors would take it too. */
+.cutting { display: block; background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; }
+.snip { display: block; filter: drop-shadow(0 1px 1px #1a0f0866) drop-shadow(0 2px 3px #1a0f0840); transition: transform 0.38s var(--spring), filter 0.25s ease-out; }
+#callouts button, #hint, #about { border: 0; padding: 0; background: none; color: var(--ink); cursor: pointer; outline: 0; }
+#callouts button[hidden], #slip[hidden], #hint[hidden] { display: none; }
+
+/* A highlighter runs under the words of whatever is about to be picked. */
+.word { position: relative; display: block; isolation: isolate; }
+.word::before {
+  content: ""; position: absolute; z-index: -1; inset: -3px -6px -4px; background: var(--yellow);
+  clip-path: polygon(1.5% 12%, 30% 4%, 68% 9%, 99% 0, 100% 46%, 98% 88%, 60% 93%, 24% 100%, 0 91%, 1% 50%);
+  transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.26s cubic-bezier(0.3, 0, 0.2, 1);
+}
+:is(.up, #about:focus-visible, #callouts button:focus-visible) .word::before { transform: none; }
+
+/* The paper comes up off the scene as a tape does under the hand, and goes flat again when pressed. */
+#hint:enabled:focus-visible .snip { transform: var(--raised); filter: drop-shadow(0 2px 2px #1a0f0840) drop-shadow(0 9px 9px #1a0f0852); }
+:is(#callouts button, #hint:enabled, #slip, #about):active .snip { transform: none; filter: drop-shadow(0 1px 1px #1a0f0866) drop-shadow(0 1px 1px #1a0f0840); transition-duration: 0.08s; }
+@media (hover: hover) {
+  :is(#hint:enabled, #slip):hover:not(:active) .snip { transform: var(--raised); filter: drop-shadow(0 2px 2px #1a0f0840) drop-shadow(0 9px 9px #1a0f0852); }
+  #about:hover .word::before { transform: none; }
+  #about:hover:not(:active) .snip { transform: var(--raised); filter: drop-shadow(0 1px 1px #1a0f0859) drop-shadow(0 4px 5px #1a0f0847); }
+}
+
+/* A note is cut in one piece with the point that touches its part. */
+#callouts { pointer-events: none; opacity: 0; transition: opacity 0.35s; }
+.ready[data-view="home"] #callouts { opacity: 1; transition-delay: 0.5s; }
+#callouts button { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: auto; font: 18px/1 var(--bold); }
+#callouts .snip { padding: 10px 15px 11px; pointer-events: none; }
+#callouts .cutting { position: absolute; }
+/* The notes only stir, without a bounce: the highlighter and the part coming ajar say the rest. */
+:is(#callouts, #about) .snip { transition-timing-function: ease-out; transition-duration: 0.22s; }
+:is(#callouts .up, #callouts button:focus-visible, #about:focus-visible):not(:active) .snip { transform: var(--raised); filter: drop-shadow(0 1px 1px #1a0f0859) drop-shadow(0 4px 5px #1a0f0847); }
 body:not([data-view="home"]) #callouts button { pointer-events: none; }
 
-#hint { border: 0; color: var(--ink); cursor: pointer; position: fixed; left: 50%; bottom: 24px; translate: -50% 0; font: 21px/1.1 var(--bold); background: var(--yellow); padding: 13px 24px 14px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); max-width: 92vw; text-align: center; }
-#hint:disabled { cursor: default; background: var(--paper); }
-#hint:enabled:hover { background: #f5ee3c; }
+#hint { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; font: 21px/1.1 var(--bold); max-width: 92vw; text-align: center; --raised: translateY(-3px) rotate(-0.8deg) scale(1.03); }
+#hint .cutting { background-color: var(--yellow); padding: 13px 24px 14px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); }
+#hint:disabled { cursor: default; }
+#hint:disabled .cutting { background-color: var(--paper); }
 
-#slip { position: fixed; right: 24px; bottom: 24px; max-width: min(320px, 70vw); display: grid; gap: 4px; padding: 15px 20px 16px; background: var(--yellow); color: inherit; text-decoration: none; font: 500 14px/1.4 "Apple SD Gothic Neo", "Helvetica Neue", sans-serif; clip-path: polygon(0 3%, 60% 0, 100% 4%, 99% 97%, 35% 100%, 1% 96%); }
+#slip { position: fixed; right: 24px; bottom: 24px; max-width: min(320px, 70vw); color: inherit; text-decoration: none; outline: 0; font: 500 14px/1.4 "Apple SD Gothic Neo", "Helvetica Neue", sans-serif; --raised: translateY(-3px) rotate(0.7deg) scale(1.02); }
 #slip { animation: laid 0.4s 0.5s ease-out backwards; }
+#slip .cutting { display: grid; gap: 4px; padding: 15px 20px 16px; background-color: var(--yellow); clip-path: polygon(0 3%, 60% 0, 100% 4%, 99% 97%, 35% 100%, 1% 96%); }
 @keyframes laid { from { opacity: 0; translate: 0 14px; rotate: 2deg; } }
-#slip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#slip span:first-child { font-size: 18px; font-weight: 800; }
-#slip span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+#slip .cutting span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#slip .cutting span:first-child { font-size: 18px; font-weight: 800; }
+#slip .cutting span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+#slip:focus-visible .cutting span:last-child { text-decoration-thickness: 3px; }
 
-#about { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); border: 0; cursor: pointer; font: 15px/1 var(--bold); color: var(--ink); background: var(--paper); padding: 14px 16px; clip-path: polygon(0 6%, 60% 0, 100% 8%, 98% 95%, 40% 100%, 1% 93%); opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0.35s; }
+#about { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); font: 15px/1 var(--bold); opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0.35s; --raised: translateY(-1px) rotate(-0.5deg) scale(1.015); }
+#about .cutting { padding: 14px 16px; clip-path: polygon(0 6%, 60% 0, 100% 8%, 98% 95%, 40% 100%, 1% 93%); }
 .ready[data-view="home"] #about { opacity: 1; visibility: visible; }
 #slip:not([hidden]) ~ #about { display: none; }
-#about:focus-visible { background: var(--yellow); outline: 0; }
+
+/* Loading: the poster itself, with the first tape winding on it. Everything that moves is a transform, so it keeps turning while the shaders compile. */
+/* Safari paints its bars in the colour of the page, so it is the poster's until the room is there. */
+html:has(body:not(.ready)), body:not(.ready) { background: #6f6e6b; }
+#loading { position: absolute; inset: 0; z-index: 2; overflow: hidden; touch-action: none; }
+#loading .page { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--above) 0 var(--below); background: linear-gradient(#0000 calc(86% + var(--above) * 0.14 - var(--below) * 0.86), var(--yellow) 0), #6f6e6b url("./loading/toner.webp") 50% 50% / cover; }
+/* Worn ink over the yellow, then the light of the room: warm from the left, falling off into the corners. */
+#loading .page::before, #loading .page::after { content: ""; position: absolute; inset: 0; }
+#loading .page::before { background: url("./loading/scuffs.webp") 50% 50% / cover; opacity: 0.55; }
+#loading .page::after { background: radial-gradient(110% 95% at 34% 26%, #fff1d626, #fff1d600 45%, #1a0f0870); }
+#loading #tape { z-index: 1; }
+#loading svg { --wide: min(86vw, 104vh, 900px); width: var(--wide); fill: var(--yellow); }
+#loading #tape { width: min(104vw, 82vh, 660px); margin: calc(min(104vw, 82vh, 660px) * -0.19) 0 calc(min(104vw, 82vh, 660px) * -0.16) 3%; }
+.ready #loading { pointer-events: none; transform: translateY(-101%); visibility: hidden; transition: transform 0.95s cubic-bezier(0.7, 0, 0.25, 1), visibility 0s 0.95s; }
+
+/* The still holds the place until the film runs, or for good where films may not start by themselves. */
+#tape { position: relative; aspect-ratio: 960 / 800; }
+#tape > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+#tape video { visibility: hidden; }
+#tape.rolling video { visibility: visible; }
+#tape.rolling img { visibility: hidden; }
 
 /* The sheet newcomers are handed: a photocopy, a cutting pasted over it and two sentences. */
-#intro { margin: auto; border: 0; outline: 0; width: min(380px, 100vw - 44px); max-height: calc(100dvh - 32px); overflow: auto; padding: 0; color: var(--ink); background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; font: 500 15.5px/1.65 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; clip-path: polygon(0 0.5%, 58% 0, 100% 0.7%, 99.4% 99.4%, 40% 100%, 0.6% 99.2%); }
+#intro { margin: auto; border: 0; outline: 0; width: min(380px, 100vw - 44px); max-height: calc(100dvh - 32px); overflow: hidden auto; padding: 0; color: var(--ink); background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; font: 500 15.5px/1.65 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; clip-path: polygon(0 0.5%, 58% 0, 100% 0.7%, 99.4% 99.4%, 40% 100%, 0.6% 99.2%); }
 #intro[open] { animation: laid 0.4s ease-out backwards; }
 #intro::backdrop { background: #1a0f0880; }
-/* Light enough to paint with just the HTML and CSS. The actual camera replaces the ink. */
-body:not(.ready)::before, .art:not(.printed)::after {
-  content: "TAPE"; position: absolute; inset: 0; display: grid; place-items: center;
-  font: 400 clamp(54px, 17vw, 96px)/1 Anton, Impact, sans-serif; letter-spacing: -.035em;
-  color: var(--yellow); background: #6f6e6b; pointer-events: none;
-}
-.art { position: relative; }
-#flyer-page { display: block; width: 100%; background: #6f6e6b; }
+.art { position: relative; background: #6f6e6b url("./loading/toner.webp") 50% 40% / 150%; }
+#flyer-page { display: block; width: 100%; }
 #flyer-cut { position: absolute; left: 8%; bottom: -13%; width: 84%; rotate: -3deg; filter: drop-shadow(0 2px 3px #0007); }
+/* Until the photograph of the camcorder is developed, the cassette keeps its place. */
+.art canvas { opacity: 0; transition: opacity 0.5s; }
+.art #tape { position: absolute; left: 4%; bottom: -30%; width: 98%; transition: opacity 0.35s 0.15s; }
+.art.printed canvas { opacity: 1; }
+.art.printed #tape { opacity: 0; }
 .words { padding: 38px 28px 28px; }
 #intro p { margin-bottom: 22px; text-wrap: pretty; }
 #intro .lead { font-size: 18px; font-weight: 700; line-height: 1.5; margin-bottom: 10px; }
-#intro button { border: 0; cursor: pointer; font: 18px/1 var(--bold); color: var(--ink); background: var(--grain) 0 0 / 256px var(--yellow); background-blend-mode: multiply; padding: 14px 24px 15px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); }
-#intro button:focus-visible { text-decoration: underline; text-underline-offset: 4px; outline: 0; }
-@media (prefers-reduced-motion: reduce) { #intro[open], #slip { animation: none; } }
+#intro button { border: 0; padding: 0; background: none; outline: 0; cursor: pointer; font: 18px/1 var(--bold); color: var(--ink); --raised: translateY(-2px) rotate(-1deg) scale(1.03); }
+#intro .cutting { background-color: var(--yellow); padding: 14px 24px 15px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); }
+#intro button:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
+#intro button:active .snip { transition-duration: 0.08s; }
+@media (hover: hover) { #intro button:hover:not(:active) .snip { transform: var(--raised); filter: drop-shadow(0 2px 2px #1a0f0833) drop-shadow(0 7px 7px #1a0f0840); } }
+@media (prefers-reduced-motion: reduce) {
+  #intro[open], #slip { animation: none; }
+  .snip, .word::before { transition: none; }
+  .ready #loading { transform: none; opacity: 0; transition: opacity 0.4s, visibility 0s 0.4s; }
+}
 
 @media (max-width: 760px) {
-  #callouts button { font-size: 16px; padding: 13px 14px; }
+  #callouts button { font-size: 16px; }
+  #callouts .snip { padding: 13px 14px; }
   #hint { width: max-content; bottom: calc(24px + env(safe-area-inset-bottom)); font-size: 18px; }
   #slip { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: none; }
 }
@@ -83,8 +134,9 @@ body:not(.ready)::before, .art:not(.printed)::after {
 
 /* A phone on its side: the slips fit beside the panel instead of over its keys. */
 @media (max-height: 480px) and (orientation: landscape) {
-  #slip { left: auto; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 24vw; padding: 11px 14px 12px; font-size: 12px; }
-  #slip span:first-child { font-size: 14px; }
+  #slip { left: auto; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 24vw; font-size: 12px; }
+  #slip .cutting { padding: 11px 14px 12px; }
+  #slip .cutting span:first-child { font-size: 14px; }
   body[data-view="screen"] #hint { left: auto; right: calc(16px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); translate: none; }
   #intro { width: min(640px, 100vw - 40px); }
   #intro[open] { display: flex; align-items: stretch; }

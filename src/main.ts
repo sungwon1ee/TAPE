@@ -71,7 +71,9 @@ const sweep = surface("wall", 124, 220, [2.4, 4.3], roomChanged);
 sweep.material.color.set("#eef0f2").multiplyScalar(1.5);
 sweep.position.set(2, 60, -30.2);
 const desk = surface("oak", 180, 180, [4.6, 4.6], roomChanged);
-const wall = poster((print) => { dim(print); roomChanged(); });
+let posterUp = () => {};
+const hung = new Promise<void>((done) => { posterUp = done; });
+const wall = poster((print) => { dim(print); roomChanged(); posterUp(); });
 lacquer(desk);
 desk.rotation.x = -Math.PI / 2;
 desk.position.set(0, FLOOR, 40);
@@ -471,8 +473,19 @@ function reachFor(e: PointerEvent): Hit | null {
 let downAt: [number, number] | null = null;
 let tapeAt: [tape: number, x: number, y: number] | null = null;
 let hovered = -1;
+/** The part a note or the pointer is about to use. */
+let wanted: string | null = null;
+const peek = { lcd: new Spring(0, 260, 32), door: new Spring(0, 260, 32) };
+/** The part and its note answer together, whichever of them the pointer is on. */
+function want(part: string | null) {
+  if (part === "door") part = "eject";
+  if (part === wanted) return;
+  wanted = part;
+  for (const { note, el } of callouts) el.classList.toggle("up", note.at === part);
+}
 /** The tape under the pointer rises off the desk. */
 function hover(h: Hit | null) {
+  want(h?.part ?? null);
   const tape = deck.doorBusy ? -1 : h?.tape ?? -1;
   if (tape !== hovered) {
     const lift = (i: number, up: number) => {
@@ -606,7 +619,11 @@ let printed: Promise<void> | undefined;
 /** Opens at once, whatever becomes of its picture, which is printed the first time somebody needs it. */
 function handOut() {
   if (!intro.open) intro.showModal();
-  printed ??= flyer($("#flyer-page"), $("#flyer-cut"), renderer, cam, scene.environment).catch((e) => {
+  const film = document.querySelector<HTMLVideoElement>(".art #tape video");
+  if (film && !matchMedia("(prefers-reduced-motion: reduce)").matches) film.play().catch(() => {});
+  printed ??= flyer($("#flyer-page"), $("#flyer-cut"), renderer, cam, scene.environment).then(() => {
+    setTimeout(() => $("#tape").remove(), 600); // the photograph has taken its place
+  }).catch((e) => {
     console.warn("The flyer could not be printed", e);
     printed = undefined; // tried again next time
   });
@@ -614,7 +631,8 @@ function handOut() {
 $("#about").addEventListener("click", handOut);
 intro.addEventListener("close", () => sound.unlock());
 
-// ---------------------------------------------------------------- handwriting around the camera
+// ---------------------------------------------------------------- notes around the camera
+/** A slip of paper by each part, cut in one piece with the point that touches it. */
 type Note = { at: string; text: () => string; side: -1 | 1; dy: number; when: () => boolean; go: () => void };
 const watching = () => deck.lcdOpen && deck.power === "vtr";
 const notes: Note[] = [
@@ -622,31 +640,48 @@ const notes: Note[] = [
   { at: "play", text: () => (deck.transport === "playing" ? "일시정지" : "재생"), side: -1, dy: 80, when: watching, go: () => void deck.play() },
   { at: "eject", text: () => "테이프 바꾸기", side: 1, dy: -95, when: () => true, go: () => look("door") },
 ];
+const span = (name: string, ...inside: Node[]) => {
+  const el = document.createElement("span");
+  el.className = name;
+  el.append(...inside);
+  return el;
+};
 const callouts = notes.map((note) => {
-  const el = document.createElement("button");
-  el.addEventListener("click", () => { sound.unlock(); note.go(); });
+  const el = document.createElement("button"), paper = span("cutting"), word = span("word"), snip = span("snip", paper, word);
+  el.append(snip);
+  el.addEventListener("click", () => { sound.unlock(); want(null); note.go(); });
+  el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") want(note.at); });
+  el.addEventListener("pointerleave", () => want(null));
   $("#callouts").append(el);
-  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  $("#lines").append(line);
-  return { note, el, line };
+  return { note, el, snip, paper, word };
 });
 
 let notesChanged = true;
 document.fonts.addEventListener("loadingdone", () => { notesChanged = true; });
 const v3 = new THREE.Vector3();
+function onScreen(part: THREE.Object3D): Point {
+  part.getWorldPosition(v3).project(camera);
+  return [(v3.x * 0.5 + 0.5) * innerWidth, (-v3.y * 0.5 + 0.5) * (innerHeight + BLEED.top + BLEED.bottom) - BLEED.top];
+}
 function placeCallouts() {
   const behind = camera.position.z < 0 ? -1 : 1, placed: [number, number, number][] = [];
   const reach = clamp(innerWidth * 0.1, 24, 150), k = clamp(innerHeight / 900, 0.6, portrait() ? 1.3 : 1);
-  for (const { note, el, line } of callouts) {
+  for (const { note, el, snip, paper, word } of callouts) {
     const on = view === "home" && note.when() && !deck.doorBusy;
     el.hidden = !on;
-    line.style.opacity = on ? "1" : "0";
     if (!on) continue;
     const text = note.text();
-    if (el.textContent !== text) el.textContent = text;
-    cam.anchors[note.at].getWorldPosition(v3).project(camera);
-    const x = (v3.x * 0.5 + 0.5) * innerWidth, y = (-v3.y * 0.5 + 0.5) * (innerHeight + BLEED.top + BLEED.bottom) - BLEED.top;
-    const w = el.offsetWidth;
+    if (word.textContent !== text) word.textContent = text;
+    const touching = onScreen(cam.anchors[note.at]);
+    // The words stay under the pointer while the part comes ajar. Only the point goes with it.
+    const lcd = cam.lcd.rotation.y, door = cam.door.rotation.z;
+    cam.lcd.rotation.y = -lcdAngle;
+    cam.door.rotation.z = -doorAngle;
+    const [x, y] = onScreen(cam.anchors[note.at]);
+    cam.lcd.rotation.y = lcd;
+    cam.door.rotation.z = door;
+    cam.anchors[note.at].updateWorldMatrix(true, false);
+    const w = el.offsetWidth, h = el.offsetHeight;
     // Stay inside the window however narrow it is.
     const left = clamp(note.side * behind < 0 ? x - reach - w : x + reach, 8, innerWidth - w - 8);
     // On a phone the tape note goes above the poster, clear of the title.
@@ -654,12 +689,31 @@ function placeCallouts() {
     // Seen from the back or side the notes can meet; slide one above the other.
     for (const [l, r, at] of placed) if (left < r + 8 && left + w > l - 8 && Math.abs(ty - at) < 44) ty = at - 44;
     placed.push([left, left + w, ty]);
-    el.style.transform = `translate(${left}px, ${ty}px) translateY(-50%)`;
-    const tx = left + (left + w < x ? w : left > x ? 0 : w / 2);
-    // One snip of paper: the label runs out into a point that touches the part.
-    const inner = left + w < x ? tx - 12 : left > x ? tx + 12 : tx;
-    line.setAttribute("d", inner === tx ? `M${tx - 9} ${ty} L${x} ${y} L${tx + 9} ${ty}Z` : `M${inner} ${ty - 11} L${x} ${y} L${inner} ${ty + 11}Z`);
+    const top = ty - h / 2, tip: Point = [touching[0] - left, touching[1] - top];
+    el.style.transform = `translate(${left}px, ${top}px)`;
+    // Lifted, it turns about the tip, so the point never leaves its part.
+    snip.style.transformOrigin = `${tip[0]}px ${tip[1]}px`;
+    snip.style.setProperty("--raised", `rotate(${left + w / 2 < x ? 0.5 : -0.5}deg) scale(1.015)`);
+    cut(paper, w, h, tip);
   }
+}
+
+type Point = [number, number];
+/** Straight snips around the words, running out into a point at `tip`. Everything counts from the corner of the label. */
+function cut(paper: HTMLElement, w: number, h: number, tip: Point) {
+  const mid = h / 2, below = tip[1] > mid, root = 10;
+  const top: Point[] = [[0, h * 0.09], [w * 0.62, 0], [w, h * 0.07]], bottom: Point[] = [[w * 0.98, h * 0.93], [w * 0.41, h], [w * 0.02, h * 0.94]];
+  const right: Point[] = [], left: Point[] = [];
+  if (tip[0] > w) right.push([w * 0.994, mid - root], tip, [w * 0.986, mid + root]);
+  else if (tip[0] < 0) left.push([w * 0.013, mid + root], tip, [w * 0.007, mid - root]);
+  else if (below) bottom.splice(1, 0, [w * 0.56 + root, h * 0.98], tip, [w * 0.56 - root, h * 0.985]);
+  else top.splice(1, 0, [w * 0.45 - root, h * 0.03], tip, [w * 0.45 + root, h * 0.02]);
+  const line = [...top, ...right, ...bottom, ...left];
+  const x0 = Math.min(0, tip[0]), y0 = Math.min(0, tip[1]);
+  Object.assign(paper.style, {
+    left: `${x0}px`, top: `${y0}px`, width: `${Math.max(w, tip[0]) - x0}px`, height: `${Math.max(h, tip[1]) - y0}px`,
+    clipPath: `polygon(${line.map(([a, b]) => `${(a - x0).toFixed(1)}px ${(b - y0).toFixed(1)}px`).join(",")})`,
+  });
 }
 
 $("#hint").addEventListener("click", () => {
@@ -682,23 +736,24 @@ function refresh() {
   notesChanged = true;
   cam.tally.emissiveIntensity = deck.recording ? 5 : 0;
   cam.powerLamp.emissiveIntensity = deck.power === "off" ? 0 : 3;
-  const note = $<HTMLButtonElement>("#hint");
-  note.textContent = hint();
+  const note = $<HTMLButtonElement>("#hint"), advice = hint();
+  note.hidden = !advice;
+  $("#hint .cutting").textContent = advice;
   note.disabled = view !== "screen"; // elsewhere it is only advice
   const slip = $<HTMLAnchorElement>("#slip");
   slip.hidden = !(deck.clip && deck.transport === "playing");
   if (deck.clip) {
     slip.href = `https://www.youtube.com/watch?v=${deck.clip.videoId}`;
-    slip.replaceChildren(...[deck.clip.title, `${deck.clip.publishedAt.slice(0, 10).replaceAll("-", ".")} · ${deck.clip.channelTitle}`, "YouTube에서 보기 ↗"].map((t) => Object.assign(document.createElement("span"), { textContent: t })));
+    $("#slip .cutting").replaceChildren(...[deck.clip.title, `${deck.clip.publishedAt.slice(0, 10).replaceAll("-", ".")} · ${deck.clip.channelTitle}`, "YouTube에서 보기 ↗"].map((t) => Object.assign(document.createElement("span"), { textContent: t })));
   }
 }
 deck.onChange = refresh;
 
 // ---------------------------------------------------------------- frame
 /** How far the picture runs on behind Safari's bars on an iPhone or iPad, in CSS pixels. The framing ignores it. */
-const BLEED = CSS.supports("-webkit-touch-callout", "none") ? { top: 64, bottom: 110 } : { top: 0, bottom: 0 };
-// On its side, and always on an iPad, the address and the tabs are both at the top.
-const turnBleed = () => { if (BLEED.top) Object.assign(BLEED, innerWidth > innerHeight || Math.min(window.screen.width, window.screen.height) > 700 ? { top: 130, bottom: 40 } : { top: 64, bottom: 110 }); };
+declare const edges: () => { top: number; bottom: number }; // in index.html, which needs it before the engine is here
+const BLEED = edges();
+const turnBleed = () => { Object.assign(BLEED, edges()); };
 /** The same view without the bleed, for the player behind the canvas. */
 const plainView = new THREE.PerspectiveCamera();
 function renderPlayer() {
@@ -708,8 +763,6 @@ function renderPlayer() {
 }
 const settle = () => { if (scrollY !== BLEED.top) scrollTo(0, BLEED.top); };
 if (BLEED.top) {
-  document.documentElement.classList.add("bleed");
-  history.scrollRestoration = "manual";
   addEventListener("scroll", settle);
   // The page is only ever scrolled to that one place. The sheet may still scroll inside itself.
   addEventListener("touchmove", (e) => {
@@ -741,6 +794,7 @@ function resize() {
   sizeFilm();
   css.setSize(w, h);
   if (BLEED.top) {
+    document.documentElement.style.setProperty("--above", `${BLEED.top}px`);
     stage.style.height = `${all}px`;
     css.domElement.style.top = `${BLEED.top}px`;
     document.documentElement.style.setProperty("--below", `${BLEED.bottom}px`);
@@ -805,12 +859,16 @@ function tick(now: number) {
   if (before <= 0.03 && lcdAngle > 0.03) sound.latch(true);
   deck.setLcd(lcdAngle > 0.9);
   if (view === "screen" && lcdGoal === 0 && !lcdHeld) look("home");
-  cam.lcd.rotation.y = -lcdAngle;
+  // Whatever a note is about comes ajar by a finger's width.
+  const ajar = view === "home" && !deck.doorBusy && !held;
+  peek.lcd.target = ajar && wanted === "lcd" && lcdGoal === 0 ? 0.035 : 0;
+  peek.door.target = ajar && wanted === "eject" && doorSpring.target === 0 ? 0.025 : 0;
+  cam.lcd.rotation.y = -Math.max(0, lcdAngle + peek.lcd.step(dt));
 
   dialSpring.step(dt);
   cam.dial.rotation.z = dialSpring.x;
   doorAngle = Math.max(0, doorSpring.step(dt));
-  cam.door.rotation.z = -doorAngle;
+  cam.door.rotation.z = -Math.max(0, doorAngle + peek.door.step(dt));
   cam.update(dt);
   cam.group.rotation.x = nudge.pitch.step(dt) * 0.02;
   cam.group.rotation.y = nudge.yaw.step(dt) * 0.02;
@@ -901,6 +959,18 @@ renderPlayer(); // attaches the player's element before YouTube needs it
 look("home", 0.01);
 refresh();
 renderer.setAnimationLoop(tick);
+// Take the sheet away only once the room behind it is drawn with its own poster up. The poster never keeps anyone waiting long.
+await hung;
+for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
 document.body.classList.add("ready");
+setTimeout(() => {
+  // The cassette moves to the introduction, to turn there while the picture for it is developed.
+  const tape = document.querySelector("#loading #tape");
+  if (tape) {
+    $(".art").append(tape);
+    if (!intro.open) tape.querySelector("video")!.pause();
+  }
+  $("#loading").remove();
+}, 1000);
 if (intro.open) handOut(); // never reopen a sheet dismissed while loading
 if (import.meta.env.DEV) Object.assign(window, { unseen: { deck, player, cam, camera, swingLcd, turnDial, look, gsap, changeTape, renderer } });
