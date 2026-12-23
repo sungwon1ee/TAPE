@@ -2,10 +2,12 @@
 // node scrape.mjs channels [--pages=5] [--asia]
 // node scrape.mjs import <old video_id.json>
 // node scrape.mjs refresh
+// node scrape.mjs look
 // node scrape.mjs export
 import fs from "node:fs";
-import { IPHONE_SHARE, isRaw, PATTERNS, RULES, rejectReason, toRow } from "./filters.mjs";
+import { IPHONE_SHARE, isRaw, lifeOf, lookReason, PATTERNS, RULES, rejectReason, toRow } from "./filters.mjs";
 import { asiaQuery, regionOf } from "./asia.mjs";
+import { lookAt, readLooks } from "./look.mjs";
 import { api, fetchDetails, QuotaError } from "./youtube.mjs";
 
 const POOL = new URL("./data/pool.json", import.meta.url);
@@ -35,15 +37,41 @@ function save() {
   write(STATE, state, 1);
 }
 
+const rawClips = () => [...pool.values()].filter((v) => v.durationSeconds >= 5 && isRaw(v.title, v.channelTitle));
+
+// Leaves out clips whose preview frames show music, editing or nothing much. Where that is most
+// of what someone filmed at concerts, the rest of their clips go too: same nights, same sound.
+function sift(rows) {
+  const looks = readLooks();
+  const verdicts = new Map(rows.map((r) => [r, looks[r.videoId] ? lookReason(looks[r.videoId]) : "not looked at"]));
+  const musical = new Map();
+  for (const [r, why] of verdicts) {
+    const n = musical.get(r.channelId) ?? { all: 0, music: 0 };
+    n.all++;
+    if (why === "music" || why === "stage") n.music++;
+    musical.set(r.channelId, n);
+  }
+  const dropped = {};
+  const good = rows.filter((r) => {
+    const n = musical.get(r.channelId);
+    const why = verdicts.get(r) ?? (n.music >= 3 && n.music / n.all >= 0.4 ? "music channel" : null);
+    if (why) dropped[why] = (dropped[why] ?? 0) + 1;
+    return !why;
+  });
+  return { good, dropped };
+}
+
 // Writes one tape per upload year, shuffled and split so the site loads a little at a time.
 function exportTapes() {
   const tapes = {};
-  // The pool keeps everything; only raw footage reaches the site.
-  for (const r of [...pool.values()].filter((v) => v.durationSeconds >= 5 && isRaw(v.title, v.channelTitle)))
+  // The pool keeps everything; only raw footage worth watching reaches the site.
+  const { good, dropped } = sift(rawClips());
+  if (!good.length) throw new Error("no clip has been looked at yet: run `scrape.mjs look` first");
+  for (const r of good)
     (tapes[r.publishedAt.slice(0, 4)] ??= []).push(r);
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
-  const index = {};
+  const index = {}, looks = readLooks();
   for (const [name, rows] of Object.entries(tapes)) {
     for (let i = rows.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -54,11 +82,12 @@ function exportTapes() {
       files.push(`${name}-${files.length}.json`);
       write(new URL(files.at(-1), OUT), rows.slice(i, i + SHARD).map(
         ({ videoId, title, channelTitle, publishedAt, durationSeconds }) =>
-          ({ videoId, title, channelTitle, publishedAt, durationSeconds })));
+          ({ videoId, title, channelTitle, publishedAt, durationSeconds, life: lifeOf(looks[videoId]) })));
     }
     index[name] = { count: rows.length, files };
   }
   write(new URL("index.json", OUT), index, 1);
+  return { clips: good.length, dropped };
 }
 
 function addItems(items, source, opts, tally) {
@@ -203,10 +232,10 @@ try {
     result = await scanChannels(n, asia);
   } else if (cmd === "import" && args[0]) result = await importOld(args[0]);
   else if (cmd === "refresh") result = await refresh();
-  else if (cmd === "export") result = { clips: pool.size };
-  else throw new Error("usage: scrape.mjs collect [--searches=N] [--asia] | channels [--pages=N] [--asia] | import <file> | refresh | export");
-  exportTapes();
-  console.log(result);
+  else if (cmd === "look") result = await lookAt(rawClips().map((r) => r.videoId));
+  else if (cmd === "export") result = { pool: pool.size };
+  else throw new Error("usage: scrape.mjs collect [--searches=N] [--asia] | channels [--pages=N] [--asia] | import <file> | refresh | look | export");
+  console.log(result, exportTapes());
 } catch (e) {
   console.error(e instanceof QuotaError ? `Quota used up; progress is saved. ${e.message}` : e.message);
   process.exitCode = 1;

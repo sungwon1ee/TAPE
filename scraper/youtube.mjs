@@ -30,7 +30,7 @@ export async function fetchDetails(ids) {
   const items = [];
   for (let i = 0; i < ids.length; i += 50) {
     const body = await api("videos", {
-      part: "snippet,contentDetails,statistics,status",
+      part: "snippet,contentDetails,statistics,status,topicDetails",
       id: ids.slice(i, i + 50).join(","),
       maxResults: 50,
     });

@@ -6,6 +6,8 @@ export interface Clip {
   channelTitle: string;
   publishedAt: string;
   durationSeconds: number;
+  /** Is a person or an animal in it? 2 plainly, 1 for much of it, 0 hardly (scraper/filters.mjs). */
+  life: 0 | 1 | 2;
 }
 
 export interface TapeInfo extends TapeStyle {
@@ -28,22 +30,37 @@ export const loadIndex = () => (index ??= fetch(`${import.meta.env.BASE_URL}tape
   return r.json() as Promise<Index>;
 }));
 
-const loaded = new Map<string, Clip[][]>();
+/** How many of the clips after the opening ones show a person or an animal. */
+const LIVELY_SHARE = 0.9;
 
-/** Random person first, then one of their clips, so prolific uploaders do not take over. */
-export async function randomClip(tape: string, avoid: Set<string>): Promise<Clip> {
+/** The clips of each file by who uploaded them: plainly alive, alive at all, and the rest. */
+interface Pools { opening: Clip[][]; lively: Clip[][]; quiet: Clip[][] }
+const loaded = new Map<string, Pools>();
+
+function byPerson(clips: Clip[]) {
+  const by = new Map<string, Clip[]>();
+  for (const c of clips) by.set(c.channelTitle, [...(by.get(c.channelTitle) ?? []), c]);
+  return [...by.values()];
+}
+
+/**
+ * Random person first, then one of their clips, so prolific uploaders do not take over.
+ * An `opening` clip always has a person or an animal plainly in view.
+ */
+export async function randomClip(tape: string, avoid: Set<string>, opening: boolean): Promise<Clip> {
   const { files } = (await loadIndex())[tape];
   const file = files[Math.floor(Math.random() * files.length)];
-  let people = loaded.get(file);
-  if (!people) {
+  let pools = loaded.get(file);
+  if (!pools) {
     const clips: Clip[] = await fetch(`${import.meta.env.BASE_URL}tapes/${file}`).then((r) => r.json());
-    const by = new Map<string, Clip[]>();
-    for (const c of clips) {
-      by.set(c.channelTitle, [...(by.get(c.channelTitle) ?? []), c]);
-    }
-    people = [...by.values()];
-    loaded.set(file, people);
+    pools = {
+      opening: byPerson(clips.filter((c) => c.life === 2)),
+      lively: byPerson(clips.filter((c) => c.life > 0)),
+      quiet: byPerson(clips.filter((c) => !c.life)),
+    };
+    loaded.set(file, pools);
   }
+  const people = opening ? pools.opening : Math.random() < LIVELY_SHARE ? pools.lively : pools.quiet;
   for (let i = 0; ; i++) {
     const own = people[Math.floor(Math.random() * people.length)];
     const clip = own[Math.floor(Math.random() * own.length)];

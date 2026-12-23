@@ -34,6 +34,9 @@ node --env-file=../unseen/.env scraper/scrape.mjs import ../unseen/public/assets
 - Add `--asia` to `collect` or `channels` for Japan, Korea, Taiwan, Hong Kong and China:
   `collect` then searches everyday words in Japanese, Korean and Chinese (`scraper/asia.mjs`).
 - `refresh` updates details and removes videos that can no longer be played.
+- `look` checks the preview frames of clips it has not seen yet and rebuilds the tapes. Run it
+  after `collect` or `channels`: new clips stay off the site until it has. It needs a Mac with
+  Xcode's command line tools, but no API key.
 - `export` rebuilds the tapes without calling YouTube, for example after a filter change.
 - `import` brings in the original unseen list.
 
@@ -45,8 +48,18 @@ split into files of 1,000 clips.
 
 `isRaw` in `scraper/filters.mjs` decides what reaches the tapes: titles that are only a camera's
 file name, plus East Asian titles with no word for editing, music or a performance. New clips and
-`refresh` also check YouTube's category, tags and description. Nothing listens to the audio, so a
-raw-looking clip can still have music in it.
+`refresh` also check YouTube's category, topics, tags and description.
+
+`look` then judges what is in the picture. YouTube keeps three frames of every clip, and
+`scraper/look.swift` reads them with Apple's Vision framework: concerts, instruments and stages,
+captions, filmed screens and paper, darkness, blur, still pictures, and clips of objects or empty
+rooms are left out, unless a person or an animal is in view. The scores are in
+`scraper/data/looks.json`; the thresholds are in `lookReason` in `scraper/filters.mjs`, so after
+changing one, `export` is enough. Nothing listens to the audio, so some music still gets through.
+
+The same scores mark the clips with a person or an animal in them (`lifeOf`). The first three clips
+of a tape are always such clips (`OPENING` in `src/deck.ts`), and so are nine in ten of the rest
+(`LIVELY_SHARE` in `src/library.ts`).
 
 ## Recorded sounds
 

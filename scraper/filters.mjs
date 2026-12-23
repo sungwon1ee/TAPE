@@ -58,7 +58,32 @@ export const isBareFilename = (title) => {
 export const isRaw = (title, channel = "") =>
   isBareFilename(title) || (!!regionOf(title) && !PRODUCED.test(title) && !BROADCASTER.test(channel));
 
+// Why a clip should stay off the tapes, judging by its preview frames (see look.mjs), or null.
+// Someone or some animal in the picture outweighs a dull background.
+export function lookReason(look) {
+  if (look.bright < 60 || look.mean < 7) return "dark";
+  if (look.change < 2.5) return "still picture";
+  if (look.music >= 0.12) return "music";
+  if (look.stage >= 0.25) return "stage";
+  if (look.captions) return "captions";
+  if (look.living || look.life >= 0.3) return null;
+  if (look.screen >= 0.25) return "screen or paper";
+  if (look.sharp < 4.5 && look.scene < 0.25) return "blur";
+  if (look.life < 0.12 && look.utility >= 2) return "object";
+  if (look.life < 0.08 && look.scene < 0.12) return "nothing to see";
+  return null;
+}
+
+// How surely a person or an animal is in the clip: 2 plainly, all the way through; 1 for
+// much of it; 0 hardly or not at all. The site plays the clips by this (see src/library.ts).
+export function lifeOf(look) {
+  if (look.life >= 0.6 || look.living === 3) return 2;
+  return look.life >= 0.45 || look.living === 2 ? 1 : 0;
+}
+
 const MUSIC_CATEGORY = "10";
+// YouTube's own guess at the subject, from the video itself: "Music", "Rock_music", "Performing_arts"...
+const MUSIC_TOPIC = /music|performing_arts/i;
 
 export function isoToSeconds(iso = "") {
   const m = iso.match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
@@ -81,6 +106,7 @@ export function rejectReason(item, { known }) {
   if (seconds < 1) return "duration";
   // YouTube's own category, tags and description catch clips whose title looks raw.
   if (snippet.categoryId === MUSIC_CATEGORY || contentDetails.licensedContent) return "music or licensed";
+  if (item.topicDetails?.topicCategories?.some((url) => MUSIC_TOPIC.test(url))) return "music topic";
   if (PRODUCED.test([snippet.description?.slice(0, 500), ...(snippet.tags ?? [])].join(" "))) return "edited or music";
   if (known) return null;
   if (seconds < RULES.minSeconds || seconds > RULES.maxSeconds) return "duration";

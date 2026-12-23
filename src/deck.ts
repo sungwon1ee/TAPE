@@ -12,6 +12,9 @@ const clock = (s: number) => [s / 3600, (s / 60) % 60, s % 60].map((n, i) => Str
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const dateCode = (year: number, month: number, day: number) => `${MONTHS[month]}.${String(day).padStart(2, " ")} ${year}`;
 
+/** The first clips of a tape that play always show a person or an animal. */
+const OPENING = 3;
+
 /** The rules of the machine: what each control does, and what it refuses to do. */
 export class Deck {
   power: Power = "off";
@@ -28,6 +31,8 @@ export class Deck {
 
   private history: Clip[] = [];
   private position = -1;
+  /** Clips of this tape that would not play. */
+  private failed = 0;
   private job = 0;
   /** Seconds of tape past the heads since it was put in. */
   private counter = 0;
@@ -57,7 +62,7 @@ export class Deck {
       }, Math.max(0, this.revealAt - performance.now()));
     };
     player.onEnded = () => { if (this.transport === "playing") void this.seek(1, false); };
-    player.onFail = () => { if (this.transport === "searching") void this.seek(1, false); };
+    player.onFail = () => { if (this.transport === "searching") { this.failed++; void this.seek(1, false); } };
   }
 
   get showingVideo() {
@@ -181,7 +186,7 @@ export class Deck {
     try {
       if (this.position + direction < this.history.length) next = this.history[this.position + direction];
       else {
-        next = await randomClip(this.tape.key, new Set(this.history.map((c) => c.videoId)));
+        next = await randomClip(this.tape.key, new Set(this.history.map((c) => c.videoId)), this.history.length - this.failed < OPENING);
         if (job !== this.job) return;
         this.history.push(next);
       }
@@ -253,6 +258,7 @@ export class Deck {
     this.tape = null;
     this.history = [];
     this.position = -1;
+    this.failed = 0;
     this.stamp = "";
     this.clip = null;
     this.onChange();
