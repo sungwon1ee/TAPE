@@ -61,7 +61,7 @@ export class Deck {
   }
 
   get showingVideo() {
-    return this.transport === "playing" && this.power === "vtr" && this.lcdOpen;
+    return (this.transport === "playing" || this.transport === "paused") && this.power === "vtr" && this.lcdOpen;
   }
 
   private say(text: string, ms = 1800) {
@@ -153,8 +153,10 @@ export class Deck {
     this.onChange();
   }
 
+  /** A clip on show stands still where it is; anything else winds down to the blue screen. */
   stop() {
-    if (this.power !== "vtr" || this.transport === "stopped") return;
+    if (this.power !== "vtr" || this.transport === "stopped" || this.transport === "paused") return;
+    if (this.transport === "playing") return this.pause();
     this.halt();
     sound.relay();
     this.transport = "stopped";
@@ -302,7 +304,7 @@ export class Deck {
       return s.print(lines);
     }
 
-    s.picture = this.transport === "searching" || (this.transport === "playing" && !this.player.clean) ? "snow" : "blue";
+    s.picture = this.transport === "searching" || ((this.transport === "playing" || this.transport === "paused") && !this.player.clean) ? "snow" : "blue";
     const winding = this.reelSpeed > 1 ? "▶▶" : this.reelSpeed < 0 ? "◀◀" : "▶";
     if (this.tape) status(sign({ stopped: "■", threading: "▶", searching: winding, playing: "▶", paused: "❙" }[this.transport]), 3);
     if (this.clip) {

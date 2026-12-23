@@ -71,7 +71,8 @@ export class Player {
   private held: number | null = null;
   private settle = 0;
   private guard = 0;
-  private hold = 0;
+  /** Paused while YouTube's buttons were still up: the clip freezes once they are gone. */
+  private freezeNext = false;
   private size?: [number, number];
   private unmuted = -Infinity;
   /** Clips run without sound until the viewer touches the page. */
@@ -176,8 +177,9 @@ export class Player {
     this.settle = window.setTimeout(() => {
       if (turn !== this.turn) return;
       this.yt!.setPlaybackRate(1);
-      this.fadeIn(2500);
       this.clean = true;
+      if (this.freezeNext) return this.freeze();
+      this.fadeIn(2500);
       this.onPlaying();
       this.guard = window.setInterval(() => {
         // Leave just before the end, ahead of YouTube's wall of suggestions.
@@ -218,7 +220,7 @@ export class Player {
     clearTimeout(this.watchdog);
     clearTimeout(this.settle);
     clearInterval(this.guard);
-    clearInterval(this.hold);
+    this.freezeNext = false;
     this.held = null;
     this.clean = false;
   }
@@ -226,32 +228,25 @@ export class Player {
   /** Stops the clip for good. */
   halt() { this.turn++; this.quit(); this.fresh = false; this.yt?.pauseVideo?.(); }
 
-  /** A short pause keeps the clip crawling out of sight, so it can carry on at once. */
+  /** Leaves the picture standing on the frame it had reached. */
   pause() {
-    if (!this.yt || !this.clean) return;
-    const yt = this.yt, since = performance.now();
-    this.held = yt.getCurrentTime();
-    clearInterval(this.fade);
-    yt.mute();
-    yt.setPlaybackRate(0.25);
-    clearInterval(this.hold);
-    this.hold = window.setInterval(() => {
-      if (performance.now() - since < 6000 && yt.getDuration() - yt.getCurrentTime() > 1) return;
-      clearInterval(this.hold);
-      this.clean = false;
-      yt.pauseVideo();
-    }, 200);
+    if (this.clean) this.freeze();
+    else this.freezeNext = true;
   }
 
+  private freeze() {
+    clearInterval(this.fade);
+    clearInterval(this.guard);
+    this.freezeNext = false;
+    this.held = this.yt!.getCurrentTime();
+    this.yt!.mute();
+    this.yt!.pauseVideo();
+  }
+
+  /** YouTube's buttons come back with the motion, so the clip starts again out of sight. */
   resume() {
-    if (!this.yt || this.held === null) return;
-    clearInterval(this.hold);
-    if (this.clean) {
-      this.held = null;
-      this.yt.setPlaybackRate(1);
-      this.fadeIn(500);
-      return;
-    }
+    if (!this.yt) return;
+    if (this.freezeNext) { this.freezeNext = false; return; }
     this.quit();
     this.fresh = true;
     this.yt.playVideo();
