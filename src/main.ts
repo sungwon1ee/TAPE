@@ -597,12 +597,15 @@ addEventListener("keyup", (e) => { if (keys[e.key] && !(e.target instanceof HTML
 const intro = $<HTMLDialogElement>("#intro");
 document.documentElement.style.setProperty("--grain", paperTile());
 let printed: Promise<void> | undefined;
-/** Printed the first time somebody needs it. */
-async function handOut() {
-  await (printed ??= flyer($("#flyer-page"), $("#flyer-cut"), renderer, cam, scene.environment));
+/** Opens at once, whatever becomes of its picture, which is printed the first time somebody needs it. */
+function handOut() {
   if (!intro.open) intro.showModal();
+  printed ??= flyer($("#flyer-page"), $("#flyer-cut"), renderer, cam, scene.environment).catch((e) => {
+    console.warn("The flyer could not be printed", e);
+    printed = undefined; // tried again next time
+  });
 }
-$("#about").addEventListener("click", () => void handOut());
+$("#about").addEventListener("click", handOut);
 intro.addEventListener("click", (e) => { if (e.target === intro) intro.close(); }); // beside the paper
 intro.addEventListener("close", () => {
   sound.unlock();
@@ -857,5 +860,5 @@ look("home", 0.01);
 refresh();
 renderer.setAnimationLoop(tick);
 document.body.classList.add("ready");
-if (newcomer()) void handOut();
+if (newcomer()) handOut();
 if (import.meta.env.DEV) Object.assign(window, { unseen: { deck, player, cam, camera, swingLcd, turnDial, look, gsap, changeTape, renderer } });

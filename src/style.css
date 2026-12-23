@@ -51,7 +51,7 @@ body:not([data-view="home"]) #callouts button { pointer-events: none; }
 #intro[open] { animation: laid 0.4s ease-out backwards; }
 #intro::backdrop { background: #1a0f0880; }
 .art { position: relative; }
-#flyer-page { display: block; width: 100%; }
+#flyer-page { display: block; width: 100%; background: #6f6e6b; }
 #flyer-cut { position: absolute; left: 8%; bottom: -13%; width: 84%; rotate: -3deg; filter: drop-shadow(0 2px 3px #0007); }
 .words { padding: 38px 28px 28px; }
 #intro p { margin-bottom: 22px; text-wrap: pretty; }
