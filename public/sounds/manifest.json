@@ -1,0 +1,92 @@
+{
+ "keyDown": {
+  "files": [
+   "keyDown-1.wav",
+   "keyDown-2.wav",
+   "keyDown-3.wav"
+  ],
+  "gain": 0.6
+ },
+ "keyUp": {
+  "files": [
+   "keyUp-1.wav",
+   "keyUp-2.wav",
+   "keyUp-3.wav"
+  ],
+  "gain": 0.28
+ },
+ "recDown": {
+  "files": [
+   "recDown-1.wav",
+   "recDown-2.wav",
+   "recDown-3.wav"
+  ],
+  "gain": 0.8
+ },
+ "recUp": {
+  "files": [
+   "recUp-1.wav",
+   "recUp-2.wav",
+   "recUp-3.wav"
+  ],
+  "gain": 0.42
+ },
+ "dial": {
+  "files": [
+   "dial-1.wav",
+   "dial-2.wav",
+   "dial-3.wav"
+  ],
+  "gain": 0.6
+ },
+ "latchOpen": {
+  "files": [
+   "latchOpen-1.wav"
+  ],
+  "gain": 1.4
+ },
+ "latchClose": {
+  "files": [
+   "latchClose-1.wav"
+  ],
+  "gain": 0.75
+ },
+ "cassette": {
+  "files": [
+   "cassette-1.wav",
+   "cassette-2.wav"
+  ],
+  "gain": 0.7
+ },
+ "setDown": {
+  "files": [
+   "setDown-1.wav"
+  ],
+  "gain": 0.45
+ },
+ "relay": {
+  "files": [
+   "relay-1.wav"
+  ],
+  "gain": 0.5
+ },
+ "servo": {
+  "files": [
+   "servo-1.wav",
+   "servo-2.wav"
+  ],
+  "gain": 0.14
+ },
+ "motorPlay": {
+  "files": [
+   "motorPlay.wav"
+  ],
+  "gain": 0.03
+ },
+ "motorWind": {
+  "files": [
+   "motorWind.wav"
+  ],
+  "gain": 0.1
+ }
+}

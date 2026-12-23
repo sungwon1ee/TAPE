@@ -1,0 +1,72 @@
+:root { color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #b9b2a4; color: var(--ink); }
+#stage, #stage > *, #lines, #callouts { position: fixed; inset: 0; }
+#stage { opacity: 0; transition: opacity 0.7s; }
+.ready #stage { opacity: 1; }
+#stage canvas { touch-action: none; }
+body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+button, a { touch-action: manipulation; }
+.tube { width: 680px; height: 510px; overflow: hidden; background: #000; box-shadow: 0 0 0 70px #000; }
+.tube iframe { position: absolute; left: 50%; top: 50%; translate: -50% -50%; max-width: none; border: 0; pointer-events: none; }
+
+/* Everything on screen is a snip of the same white or yellow paper. */
+#lines, #callouts { pointer-events: none; opacity: 0; transition: opacity 0.35s; }
+.ready[data-view="home"] #lines, .ready[data-view="home"] #callouts { opacity: 1; transition-delay: 0.5s; }
+#lines { width: 100%; height: 100%; }
+#lines, #callouts button, #hint, #slip { filter: drop-shadow(0 2px 2px #1a0f0855); }
+#callouts button, #hint, #slip, #about { background-image: var(--grain) !important; background-size: 256px; background-blend-mode: multiply; }
+#lines path { fill: var(--paper); }
+#callouts button { position: absolute; left: 0; top: 0; white-space: nowrap; border: 0; cursor: pointer; pointer-events: auto; font: 18px/1 var(--bold); color: var(--ink); background: var(--paper); padding: 10px 15px 11px; clip-path: polygon(0 9%, 62% 0, 100% 7%, 98% 93%, 41% 100%, 2% 94%); }
+#callouts button[hidden], #slip[hidden], #hint:empty { display: none; }
+@media (hover: hover) { #callouts button:hover, #about:hover { background: var(--yellow); } }
+#callouts button:focus-visible { background: var(--yellow); outline: 0; }
+body:not([data-view="home"]) #callouts button { pointer-events: none; }
+
+#hint { border: 0; color: var(--ink); cursor: pointer; position: fixed; left: 50%; bottom: 24px; translate: -50% 0; font: 21px/1.1 var(--bold); background: var(--yellow); padding: 13px 24px 14px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); max-width: 92vw; text-align: center; }
+#hint:disabled { cursor: default; background: var(--paper); }
+#hint:enabled:hover { background: #f5ee3c; }
+
+#slip { position: fixed; right: 24px; bottom: 24px; max-width: min(320px, 70vw); display: grid; gap: 4px; padding: 15px 20px 16px; background: var(--yellow); color: inherit; text-decoration: none; font: 500 14px/1.4 "Apple SD Gothic Neo", "Helvetica Neue", sans-serif; clip-path: polygon(0 3%, 60% 0, 100% 4%, 99% 97%, 35% 100%, 1% 96%); }
+#slip { animation: laid 0.4s 0.5s ease-out backwards; }
+@keyframes laid { from { opacity: 0; translate: 0 14px; rotate: 2deg; } }
+#slip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#slip span:first-child { font-size: 18px; font-weight: 800; }
+#slip span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+
+#about { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); border: 0; cursor: pointer; font: 15px/1 var(--bold); color: var(--ink); background: var(--paper); padding: 14px 16px; clip-path: polygon(0 6%, 60% 0, 100% 8%, 98% 95%, 40% 100%, 1% 93%); opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0.35s; }
+.ready[data-view="home"] #about { opacity: 1; visibility: visible; }
+#slip:not([hidden]) ~ #about { display: none; }
+#about:focus-visible { background: var(--yellow); outline: 0; }
+
+/* The sheet newcomers are handed: a photocopy, a cutting pasted over it and two sentences. */
+#intro { margin: auto; border: 0; outline: 0; width: min(380px, 100vw - 44px); max-height: calc(100dvh - 32px); overflow: auto; padding: 0; color: var(--ink); background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; font: 500 15.5px/1.65 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; clip-path: polygon(0 0.5%, 58% 0, 100% 0.7%, 99.4% 99.4%, 40% 100%, 0.6% 99.2%); }
+#intro[open] { animation: laid 0.4s ease-out backwards; }
+#intro::backdrop { background: #1a0f0880; }
+.art { position: relative; }
+#flyer-page { display: block; width: 100%; }
+#flyer-cut { position: absolute; left: 8%; bottom: -13%; width: 84%; rotate: -3deg; filter: drop-shadow(0 2px 3px #0007); }
+.words { padding: 38px 28px 28px; }
+#intro p { margin-bottom: 22px; text-wrap: pretty; }
+#intro .lead { font-size: 18px; font-weight: 700; line-height: 1.5; margin-bottom: 10px; }
+#intro button { border: 0; cursor: pointer; font: 18px/1 var(--bold); color: var(--ink); background: var(--grain) 0 0 / 256px var(--yellow); background-blend-mode: multiply; padding: 14px 24px 15px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); }
+#intro button:focus-visible { text-decoration: underline; text-underline-offset: 4px; outline: 0; }
+@media (prefers-reduced-motion: reduce) { #intro[open], #slip { animation: none; } }
+
+@media (max-width: 760px) {
+  #callouts button { font-size: 16px; padding: 13px 14px; }
+  #hint { width: max-content; bottom: calc(24px + env(safe-area-inset-bottom)); font-size: 18px; }
+  #slip { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: none; }
+}
+
+/* A phone on its side: the slip fits beside the panel instead of over its keys. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #slip { left: auto; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 24vw; padding: 11px 14px 12px; font-size: 12px; }
+  #slip span:first-child { font-size: 14px; }
+  #intro { width: min(640px, 100vw - 40px); }
+  #intro[open] { display: flex; align-items: stretch; }
+  .art { flex: 0 0 46%; min-height: 280px; }
+  #flyer-page { position: absolute; inset: 0; height: 100%; object-fit: cover; }
+  #flyer-cut { left: 3%; bottom: 8%; width: 100%; }
+  .words { padding: 26px 26px 24px 34px; align-self: center; }
+}

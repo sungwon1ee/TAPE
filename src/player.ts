@@ -1,0 +1,222 @@
+import * as THREE from "three";
+import { CSS3DObject } from "three/examples/jsm/renderers/CSS3DRenderer.js";
+
+/** The LCD is 640 x 480; the footage reaches a little past it, so no edge can peek in while the view moves. */
+/** Old clips differ wildly in loudness and YouTube does not say by how much, so there is a ceiling. */
+export const LOUDEST = 85;
+
+const W = 680, H = 510;
+/** Room above and below the footage where YouTube puts its title and logo. */
+const MARGIN = 130;
+
+/** `clip` sets how tall the player must be, `spread` how much wider than its footage a boxed-in clip is. */
+type Shape = { clip: number; footage: number; spread: number; tone?: [number, number, number] };
+
+async function measure(id: string): Promise<Shape> {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  await Promise.race([img.decode(), new Promise((_, no) => setTimeout(no, 2500))]);
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, w, h).data;
+  const lit = (px: number, py: number) => Math.max(d[(py * w + px) * 4], d[(py * w + px) * 4 + 1], d[(py * w + px) * 4 + 2]) > 22;
+  const column = (px: number) => { let n = 0; for (let y = 0; y < h; y++) n += +lit(px, y); return n > h * 0.04; };
+  const row = (py: number) => { let n = 0; for (let px = 0; px < w; px++) n += +lit(px, py); return n > w * 0.04; };
+  const tone: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) for (const k of [0, 1, 2]) tone[k] += d[i + k] / 255 / (d.length / 4);
+  let side = 0, top = 0;
+  while (side < w / 2 && !column(side) && !column(w - 1 - side)) side++;
+  while (top < h / 2 && !row(top) && !row(h - 1 - top)) top++;
+  // Night scenes also have black edges, so only believe shapes that cameras make.
+  const wide = 1 - (side * 2) / w, tall = 1 - (top * 2) / h;
+  const near = (v: number, list: number[]) => list.find((t) => Math.abs(v - t) < 0.02) ?? 1;
+  const ch = near(tall, [0.5625, 0.75, 0.889]);
+  // Bars on all four sides are burnt into a wide clip; bars at the sides alone mean it is upright.
+  const boxed = ch < 1 && Math.abs(wide - 0.75) < 0.02;
+  const cw = boxed ? 0.75 : ch < 1 ? 1 : near(wide, [0.4219, 0.5, 0.5625, 0.75]);
+  return { clip: boxed || cw === 1 ? 4 / 3 : cw * (4 / 3), footage: (cw / ch) * (4 / 3), spread: boxed ? 1 / 0.75 : 1, tone };
+}
+
+/**
+ * The real YouTube player, placed in 3D exactly behind the LCD, which becomes a
+ * hole in the canvas while a clip plays. The player is made taller than the clip
+ * and enlarged until the footage alone covers the LCD, so titles and the logo
+ * fall outside the panel.
+ */
+export class Player {
+  readonly object: CSS3DObject;
+  onPlaying = () => {};
+  onEnded = () => {};
+  onFail = () => {};
+  private yt?: YT.Player;
+  private ready?: Promise<YT.Player>;
+  private watchdog = 0;
+  private turn = 0;
+  private volume = 70;
+  private fade = 0;
+  private shapes = new Map<string, Promise<Shape>>();
+  /** True once only footage is on show, with none of YouTube's own buttons. */
+  clean = false;
+  /** Roughly the colour of the light coming off the clip. */
+  readonly tone = new THREE.Color(0.4, 0.4, 0.4);
+  private fresh = false;
+  private held: number | null = null;
+  private settle = 0;
+  private guard = 0;
+  private hold = 0;
+
+  constructor() {
+    const box = document.createElement("div");
+    box.className = "tube";
+    box.append(document.createElement("div"));
+    this.object = new CSS3DObject(box);
+  }
+
+  prepare() {
+    return (this.ready ??= new Promise<YT.Player>((resolve, reject) => {
+      const start = () => {
+        this.yt = new YT.Player(this.object.element.firstElementChild as HTMLElement, {
+          width: W,
+          height: H + MARGIN * 2,
+          playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
+          events: {
+            onReady: () => resolve(this.yt!),
+            onStateChange: ({ data }) => {
+              if (data === YT.PlayerState.PLAYING) this.started();
+              if (data === YT.PlayerState.ENDED && this.held === null && !this.fresh) { this.quit(); this.onEnded(); }
+            },
+            onError: () => { this.quit(); this.onFail(); },
+          },
+        });
+      };
+      if (window.YT?.Player) return start();
+      (window as unknown as { onYouTubeIframeAPIReady: () => void }).onYouTubeIframeAPIReady = start;
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.onerror = () => reject(new Error("YouTube is unreachable"));
+      document.head.append(s);
+    }));
+  }
+
+  /**
+   * Finds the footage inside the black bars of the 4:3 thumbnail. YouTube fits
+   * the thumbnail the way the player fits the clip, bars burnt into the clip included.
+   */
+  private shape(id: string) {
+    let s = this.shapes.get(id);
+    if (!s) this.shapes.set(id, (s = measure(id).catch(() => ({ clip: 4 / 3, footage: 16 / 9, spread: 1 }))));
+    return s;
+  }
+
+  async play(id: string) {
+    const turn = ++this.turn;
+    this.quit();
+    const [yt, { clip, footage, spread, tone }] = await Promise.all([this.prepare(), this.shape(id)]);
+    if (turn !== this.turn) return;
+    if (tone) this.tone.setRGB(...tone, THREE.SRGBColorSpace).multiplyScalar(2.2);
+    // Enlarge until the footage covers the whole panel, a hair over so no edge shows.
+    const w = Math.max(W, H * footage) * spread * 1.015;
+    yt.setSize(Math.round(w), Math.round(w / clip + MARGIN * 2));
+    yt.setVolume(this.volume);
+    yt.mute();
+    this.fresh = true;
+    yt.loadVideoById(id);
+    this.watchdog = window.setTimeout(() => this.onFail(), 10000);
+  }
+
+  /**
+   * YouTube shows its own buttons for almost four seconds after a clip starts or
+   * jumps. That time runs unseen, slowly, so hardly any of the clip is missed.
+   */
+  private started() {
+    clearTimeout(this.watchdog);
+    if (!this.fresh) return;
+    this.fresh = false;
+    this.yt!.setPlaybackRate(0.25);
+    const turn = this.turn;
+    this.settle = window.setTimeout(() => {
+      if (turn !== this.turn) return;
+      this.yt!.setPlaybackRate(1);
+      this.fadeIn(2500);
+      this.clean = true;
+      this.onPlaying();
+      this.guard = window.setInterval(() => {
+        // Leave just before the end, ahead of YouTube's wall of suggestions.
+        const left = this.yt!.getDuration() - this.yt!.getCurrentTime();
+        if (this.held === null && this.yt!.getDuration() > 0 && left < 0.35) { this.quit(); this.yt!.mute(); this.onEnded(); }
+      }, 100);
+    }, 4000);
+  }
+
+  /** Sound swells up instead of jumping in, which leaves time to turn a loud clip down. */
+  private fadeIn(ms: number) {
+    clearInterval(this.fade);
+    if (this.volume === 0) return;
+    const yt = this.yt!, since = performance.now();
+    yt.setVolume(Math.round(this.volume * 0.1));
+    yt.unMute();
+    this.fade = window.setInterval(() => {
+      const t = Math.min(1, (performance.now() - since) / ms);
+      yt.setVolume(Math.round(this.volume * (0.1 + 0.9 * t * t)));
+      if (t === 1) clearInterval(this.fade);
+    }, 80);
+  }
+
+  private quit() {
+    clearInterval(this.fade);
+    clearTimeout(this.watchdog);
+    clearTimeout(this.settle);
+    clearInterval(this.guard);
+    clearInterval(this.hold);
+    this.held = null;
+    this.clean = false;
+  }
+
+  /** Stops the clip for good. */
+  halt() { this.turn++; this.quit(); this.fresh = false; this.yt?.pauseVideo?.(); }
+
+  /** A short pause keeps the clip crawling out of sight, so it can carry on at once. */
+  pause() {
+    if (!this.yt || !this.clean) return;
+    const yt = this.yt, since = performance.now();
+    this.held = yt.getCurrentTime();
+    clearInterval(this.fade);
+    yt.mute();
+    yt.setPlaybackRate(0.25);
+    clearInterval(this.hold);
+    this.hold = window.setInterval(() => {
+      if (performance.now() - since < 6000 && yt.getDuration() - yt.getCurrentTime() > 1) return;
+      clearInterval(this.hold);
+      this.clean = false;
+      yt.pauseVideo();
+    }, 200);
+  }
+
+  resume() {
+    if (!this.yt || this.held === null) return;
+    clearInterval(this.hold);
+    if (this.clean) {
+      this.held = null;
+      this.yt.setPlaybackRate(1);
+      this.fadeIn(500);
+      return;
+    }
+    this.quit();
+    this.fresh = true;
+    this.yt.playVideo();
+  }
+
+  time() { return this.held ?? this.yt?.getCurrentTime?.() ?? 0; }
+  changeVolume(by: number) {
+    this.volume = Math.max(0, Math.min(LOUDEST, this.volume + by));
+    clearInterval(this.fade);
+    this.yt?.setVolume?.(this.volume);
+    if (this.volume > 0 && this.clean && this.held === null) this.yt?.unMute?.();
+    return this.volume;
+  }
+}

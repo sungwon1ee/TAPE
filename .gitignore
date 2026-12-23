@@ -1,0 +1,6 @@
+node_modules
+.env
+.DS_Store
+scraper/data/*.tmp
+scraper/data/review.html
+dist

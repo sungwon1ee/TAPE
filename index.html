@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#b9b2a4" />
+    <title>TAPE</title>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <svg id="lines" aria-hidden="true"></svg>
+    <div id="callouts"></div>
+    <button id="hint" aria-live="polite"></button>
+    <a id="slip" target="_blank" rel="noopener" hidden></a>
+    <button id="about">이게 뭐예요?</button>
+    <dialog id="intro" autofocus aria-label="소개">
+      <div class="art" aria-hidden="true"><canvas id="flyer-page"></canvas><canvas id="flyer-cut"></canvas></div>
+      <div class="words">
+        <p class="lead">이 캠코더는 2008년부터 2012년까지, 조회수 100회가 안 되는 유튜브 영상을 찾아줍니다.</p>
+        <p>알고리즘으로는 절대 찾을 수 없는 영상들로 기억 속의 세상을 둘러보세요.</p>
+        <form method="dialog"><button>구경하기</button></form>
+      </div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

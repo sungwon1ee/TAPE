@@ -1,0 +1,185 @@
+import * as THREE from "three";
+
+/**
+ * Photographs the 3D scene: contact shadows, sunlit air, a lens that can only
+ * focus at one distance, a little halation and fine grain.
+ * Alpha is carried through, so the YouTube player shows through the LCD's glass.
+ */
+const vertexShader = "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }";
+
+export class Film {
+  private scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
+  private shade = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private glowA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private glowB = this.glowA.clone();
+  private sharp = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private beam = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  private quadScene = new THREE.Scene().add(this.quad);
+  private quadCamera = new THREE.Camera();
+  private still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  private occlusion = this.pass({ depth: this.scene.depthTexture, size: new THREE.Vector2(), inverse: new THREE.Matrix4(), scale: 1 }, `
+    uniform sampler2D depth; uniform vec2 size; uniform mat4 inverse; uniform float scale;
+    vec3 at(vec2 uv){ vec4 p=inverse*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return p.xyz/p.w; }
+    void main(){
+      vec3 p=at(vUv); vec2 px=1./size;
+      vec3 l=p-at(vUv-vec2(px.x,0.)), r=at(vUv+vec2(px.x,0.))-p, d=p-at(vUv-vec2(0.,px.y)), u=at(vUv+vec2(0.,px.y))-p;
+      vec3 n=normalize(cross(abs(l.z)<abs(r.z)?l:r, abs(d.z)<abs(u.z)?d:u));
+      float spin=6.2831*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))), dark=0.;
+      for(int i=0;i<14;i++){
+        float k=(float(i)+.5)/14., a=spin+float(i)*2.39996;
+        vec2 o=vec2(cos(a),sin(a))*sqrt(k)*min(scale/-p.z,90.)*px;
+        vec3 v=at(vUv+o)-p; float len=length(v);
+        dark+=max(0.,dot(n,v)/(len+.02)-.12)*smoothstep(1.6,.3,len);
+      }
+      // Depth is too coarse for this on far walls, where it would only draw stripes.
+      dark*=smoothstep(85.,60.,-p.z);
+      gl_FragColor=vec4(vec3(clamp(1.-dark/14.*2.6,0.,1.)),1.);
+    }`);
+
+  // Light scattered toward the lens by the air, wherever the window lets sun in.
+  private air = this.pass({ depth: this.scene.depthTexture, inverse: new THREE.Matrix4(), world: new THREE.Matrix4(), sun: new THREE.Matrix4(), cookie: null as THREE.Texture | null, time: 0 }, `
+    uniform sampler2D depth, cookie; uniform mat4 inverse, world, sun; uniform float time;
+    float h(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+    float n(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+                 mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+    void main(){
+      vec4 q=inverse*vec4(vec3(vUv,texture2D(depth,vUv).r)*2.-1.,1.); vec3 end=q.xyz/q.w;
+      vec3 a=(world*vec4(0.,0.,0.,1.)).xyz, b=(world*vec4(end,1.)).xyz; float len=min(length(b-a),170.); vec3 dir=normalize(b-a);
+      float start=max(0.,len-62.), stepLen=(len-start)/28., sum=0.;
+      float j=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+      for(int i=0;i<28;i++){
+        vec3 p=a+dir*(start+(float(i)+j)*stepLen);
+        vec4 s=sun*vec4(p,1.); vec2 uv=s.xy/s.w;
+        if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.){
+          // The dust hangs unevenly and rolls slowly, so the shafts are never quite solid.
+          vec3 w=p+vec3(time*.35,-time*.08,time*.12);
+          float thick=.45+.8*n(w*.16)+.35*n(w*.47);
+          sum+=smoothstep(.12,.85,texture2D(cookie,uv).g)*thick;
+        }
+      }
+      gl_FragColor=vec4(vec3(sum*stepLen/62.),1.);
+    }`);
+
+  // Everything off the plane of focus spreads into a disc the size of its blur.
+  private focus = this.pass({ map: this.scene.texture, depth: this.scene.depthTexture, px: new THREE.Vector2(), inverse: new THREE.Matrix4(), distance: 50, strength: 1 }, `
+    uniform sampler2D map, depth; uniform vec2 px; uniform mat4 inverse; uniform float distance, strength;
+    float z(vec2 uv){ vec4 p=inverse*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return -p.z/p.w; }
+    float disc(float d){ return clamp(max(0.,abs(d-distance)/d-.09)*strength,0.,strength*.62); }
+    void main(){
+      vec4 mid=texture2D(map,vUv); float d=z(vUv), own=disc(d); vec4 c=mid; float w=1.;
+      float spin=6.2831*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+      float reach=max(own,strength*.3);
+      for(int i=0;i<26;i++){
+        float r=sqrt((float(i)+.5)/26.)*reach, a=spin+float(i)*2.39996;
+        vec2 uv=vUv+vec2(cos(a),sin(a))*r*px; float sd=z(uv), sr=disc(sd);
+        // Things behind may not smear over sharper things in front of them.
+        float k=smoothstep(r-1.,r+1.,sd>d?min(sr,own):sr);
+        vec4 s=texture2D(map,uv); c+=s*k; w+=k;
+      }
+      c/=w; gl_FragColor=mid.a<.995?mid:vec4(c.rgb/max(c.a,.001)*mid.a,mid.a);
+    }`);
+
+  private bright = this.pass({ map: this.scene.texture }, `
+    uniform sampler2D map;
+    void main(){ vec4 c=texture2D(map,vUv); float l=max(c.r,max(c.g,c.b)); gl_FragColor=vec4(min(c.rgb*smoothstep(1.15,2.2,l),6.),1.); }`);
+
+  private blur = this.pass({ map: null as THREE.Texture | null, dir: new THREE.Vector2() }, `
+    uniform sampler2D map; uniform vec2 dir;
+    void main(){ vec3 c=vec3(0.); float w=0.;
+      for(int i=-7;i<=7;i++){ float g=exp(-float(i*i)/22.); c+=texture2D(map,vUv+dir*float(i)).rgb*g; w+=g; }
+      gl_FragColor=vec4(c/w,1.); }`);
+
+  private print = this.pass({ map: this.sharp.texture, beam: this.beam.texture, shade: this.shade.texture, glow: this.glowA.texture, size: new THREE.Vector2(), shadeSize: new THREE.Vector2(), time: 0, ratio: 1 }, `
+    uniform sampler2D map, shade, glow, beam; uniform vec2 size, shadeSize; uniform float time, ratio;
+    float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+    void main(){
+      vec2 c=vUv-.5; float edge=dot(c,c);
+      vec4 mid=texture2D(map,vUv); float a=mid.a;
+      // The cheap zoom lens bends red and blue apart toward the corners.
+      vec2 bend=c*edge*.0028;
+      vec3 col=vec3(texture2D(map,vUv+bend).r,mid.g,texture2D(map,vUv-bend).b)/max(a,.001);
+      float ao=0.;
+      for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) ao+=texture2D(shade,vUv+vec2(x,y)*1.4/shadeSize).r;
+      col*=mix(vec3(.10,.065,.05),vec3(1.),ao/9.);
+      // Halation: light scattering back through the film base comes out red.
+      col+=texture2D(glow,vUv).rgb*vec3(.30,.21,.15);
+      float air=0.;
+      for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) air+=texture2D(beam,vUv+vec2(x,y)*1.7/(shadeSize*.5)).r;
+      // Only the brighter part shows as shafts; the rest would just be fog.
+      col+=vec3(1.,.84,.60)*smoothstep(.45,1.25,air/9.)*.055;
+      col*=1.-edge*.55;
+      gl_FragColor=vec4(col,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      vec3 p=gl_FragColor.rgb;
+      p=mix(p,p*p*(3.-2.*p),.3);
+      float l=dot(p,vec3(.299,.587,.114));
+      p+=mix(vec3(-.004,.002,.009),vec3(.008,.002,-.008),l); // cool shadows, warm lights
+      vec2 g=floor(vUv*size/ratio*1.5); float f=mod(floor(time*12.),61.);
+      p+=(hash(g+f*vec2(13.,7.))-.5)*.026*(1.1-l*.7);
+      gl_FragColor=vec4(clamp(p,0.,1.)*a,a);
+    }`);
+
+  constructor(private renderer: THREE.WebGLRenderer) {
+    this.quad.frustumCulled = false;
+  }
+
+  private pass(values: Record<string, unknown>, main: string) {
+    return new THREE.ShaderMaterial({
+      uniforms: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }])),
+      vertexShader, fragmentShader: `varying vec2 vUv;\n${main}`, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    });
+  }
+
+  setSize(width: number, height: number) {
+    const ratio = this.renderer.getPixelRatio();
+    const w = Math.floor(width * ratio), h = Math.floor(height * ratio);
+    this.scene.setSize(w, h);
+    this.sharp.setSize(w, h);
+    this.beam.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+    this.focus.uniforms.px.value.set(1 / w, 1 / h);
+    this.focus.uniforms.strength.value = h * 0.0075;
+    this.shade.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
+    for (const t of [this.glowA, this.glowB]) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+    this.occlusion.uniforms.size.value.set(this.shade.width, this.shade.height);
+    this.print.uniforms.shadeSize.value.set(this.shade.width, this.shade.height);
+    this.print.uniforms.size.value.set(w, h);
+    this.print.uniforms.ratio.value = ratio;
+  }
+
+  private draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
+    this.quad.material = material;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.quadScene, this.quadCamera);
+  }
+
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number, distance: number, sun: { light: THREE.SpotLight; cookie: THREE.Texture }) {
+    this.renderer.setRenderTarget(this.scene);
+    this.renderer.render(scene, camera);
+    this.occlusion.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
+    // Shadows gather within about a centimetre, whatever the distance.
+    this.occlusion.uniforms.scale.value = (this.shade.height / 2) * camera.projectionMatrix.elements[5] * 1.1;
+    this.draw(this.occlusion, this.shade);
+    const a = this.air.uniforms;
+    a.inverse.value.copy(camera.projectionMatrixInverse);
+    a.world.value.copy(camera.matrixWorld);
+    a.sun.value.copy(sun.light.shadow.matrix);
+    a.cookie.value = sun.cookie;
+    a.time.value = this.still ? 0 : time % 1000;
+    this.draw(this.air, this.beam);
+    this.focus.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
+    this.focus.uniforms.distance.value = distance;
+    this.draw(this.focus, this.sharp);
+    this.draw(this.bright, this.glowA);
+    const u = this.blur.uniforms;
+    for (const spread of [1, 2.2]) {
+      u.map.value = this.glowA.texture; u.dir.value.set(spread / this.glowA.width, 0); this.draw(this.blur, this.glowB);
+      u.map.value = this.glowB.texture; u.dir.value.set(0, spread / this.glowA.height); this.draw(this.blur, this.glowA);
+    }
+    this.print.uniforms.time.value = this.still ? 0 : time % 1000;
+    this.draw(this.print, null);
+  }
+}

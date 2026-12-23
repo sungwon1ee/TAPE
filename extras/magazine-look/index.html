@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unseen — 아무도 안 본 비디오</title>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <svg id="lines" aria-hidden="true"></svg>
+    <div id="callouts"></div>
+    <span id="tip" hidden></span>
+    <button id="hint" aria-live="polite"></button>
+    <a id="slip" target="_blank" rel="noopener" hidden></a>
+    <nav id="views">
+      <button data-view="home">전체</button>
+      <button data-view="screen">화면</button>
+      <button data-view="door">테이프</button>
+      <button data-view="lens">렌즈</button>
+    </nav>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
