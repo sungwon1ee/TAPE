@@ -20,7 +20,7 @@ import { lacquer } from "./finish";
 import { TAPES, type TapeInfo } from "./library";
 import { Player } from "./player";
 import { Screen } from "./screen";
-import { haptics } from "./haptics";
+import { feelThrough, haptics } from "./haptics";
 import { sound } from "./sound";
 import { softShadows } from "./shadow";
 import { Spring } from "./spring";
@@ -43,6 +43,7 @@ softShadows(renderer);
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.domElement.setAttribute("aria-label", "3D 캠코더. 버튼을 눌러 조작하세요.");
 stage.append(renderer.domElement);
+feelThrough(renderer.domElement);
 const film = new Film(renderer);
 
 const scene = new THREE.Scene();
@@ -281,6 +282,12 @@ let feltSwing = { goal: 0, held: false, at: 0 };
 function swingLcd(open: boolean) {
   lcdGoal = open ? Camcorder.LCD_OPEN : 0;
   if (view === "home" && portrait()) look("home");
+  if (!lcdHeld) feelSwing(performance.now()); // at once: iPhones only tick for what a touch sets off directly
+}
+const lcdRate = () => (lcdHeld ? 22 : 7.5);
+function feelSwing(now: number) {
+  feltSwing = { goal: lcdGoal, held: lcdHeld, at: now };
+  haptics.hinge(lcdAngle, lcdGoal, lcdRate());
 }
 
 const dialAngle: Record<Power, number> = { vtr: degToRad(40), off: 0, camera: degToRad(-40) };
@@ -699,6 +706,7 @@ if (BLEED.top) {
   addEventListener("scroll", settle);
   // The page is only ever scrolled to that one place. The sheet may still scroll inside itself.
   addEventListener("touchmove", (e) => {
+    if ((e.target as Element).id === "touch") return; // it does not scroll, and has to follow the finger
     if (!(intro.scrollHeight > intro.clientHeight && intro.contains(e.target as Node)) && e.cancelable) e.preventDefault();
   }, { passive: false });
 }
@@ -758,13 +766,10 @@ function tick(now: number) {
   ticks++;
 
   // LCD: a stiff friction hinge that follows the hand and clicks at both ends.
-  const before = lcdAngle, rate = lcdHeld ? 22 : 7.5;
+  const before = lcdAngle;
   // Under the finger the swing changes all the time, but the motor needs a moment for each stroke.
-  if ((lcdGoal !== feltSwing.goal || lcdHeld !== feltSwing.held) && (!lcdHeld || now - feltSwing.at > 30)) {
-    feltSwing = { goal: lcdGoal, held: lcdHeld, at: now };
-    haptics.hinge(lcdAngle, lcdGoal, rate);
-  }
-  lcdAngle += (lcdGoal - lcdAngle) * (1 - Math.exp(-dt * rate));
+  if ((lcdGoal !== feltSwing.goal || lcdHeld !== feltSwing.held) && (!lcdHeld || now - feltSwing.at > 30)) feelSwing(now);
+  lcdAngle += (lcdGoal - lcdAngle) * (1 - Math.exp(-dt * lcdRate()));
   if (Math.abs(lcdGoal - lcdAngle) < 0.002) lcdAngle = lcdGoal;
   lcdVelocity = Math.abs(lcdAngle - before) / Math.max(dt, 0.001);
   lcdTick += Math.abs(lcdAngle - before);

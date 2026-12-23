@@ -3,7 +3,8 @@
  * and rattle, and textures (hinge teeth, gears, reels, rails) worked out from how the part really moves.
  * Motors in phones only know on and off, so strength is made with time: longer strokes feel heavier, and
  * how close they come together is the speed. Android gets the whole timeline; an iPhone only has the tick
- * of a switch, so there each stroke is one tick, and from iOS 26.5 on probably nothing at all.
+ * of a switch, so there each stroke is one tick, and from iOS 26.5 on only while a finger moves on the glass
+ * (and once when it lifts).
  */
 type Voice = "hit" | "hinge" | "servo" | "rails" | "wind" | "zoom";
 type Pulse = { from: number; to: number; voice: Voice; tooth?: number };
@@ -27,20 +28,92 @@ const about = (ms: number, spread = 0.12) => ms * (1 + (Math.random() * 2 - 1) *
 const mix = (a: number, b: number, k: number) => a + (b - a) * Math.min(1, Math.max(0, k));
 
 // ---------------------------------------------------------------- getting it to the hand
+/** A switch nobody sees. Safari ticks when one flips. */
+function makeSwitch() {
+  const el = Object.assign(document.createElement("input"), { type: "checkbox", tabIndex: -1 });
+  el.setAttribute("switch", "");
+  el.setAttribute("aria-hidden", "true");
+  return el;
+}
+
+/** The switch under the finger: when it was touched, which way it lies, and since when it owes a tick. */
+const finger = { down: -1, on: false, owes: -1e9, x: 0, y: 0 };
+/** Safari only follows a finger on a switch once it has rested there this long. */
+const FOLLOWS = 210;
+
+/**
+ * On an iPhone script may not cause a tick, but a finger dragging a switch may, each time the thumb changes
+ * sides. So an unseen switch lies over `canvas` and takes the touches, and when a tick is due it is moved
+ * from one side of the finger to the other. Everything else about the touch is passed on to the canvas.
+ */
+export function feelThrough(canvas: HTMLElement) {
+  if (!IPHONE) return;
+  const el = makeSwitch();
+  el.id = "touch";
+  canvas.after(el);
+  const lie = () => {
+    // Several widths away, so that no movement of the finger itself can flip it.
+    el.style.translate = finger.down < 0 ? "" : `${finger.on ? -300 : 300}%`;
+    el.getBoundingClientRect(); // Safari looks where it is right after this
+  };
+  el.addEventListener("touchstart", (e) => {
+    if (e.targetTouches.length > 1) return;
+    Object.assign(finger, { down: performance.now(), on: el.checked, owes: -1e9, x: e.touches[0].clientX, y: e.touches[0].clientY });
+  }, { passive: true });
+  el.addEventListener("touchmove", () => {
+    const now = performance.now();
+    if (now - finger.down > FOLLOWS && now - finger.owes < 90) {
+      finger.on = !finger.on;
+      finger.owes = -1e9;
+    }
+    lie();
+  }, { passive: true });
+  const up = (e: TouchEvent) => {
+    if (e.targetTouches.length) return;
+    finger.down = -1;
+    lie();
+    // Letting go presses the switch, which ticks. That is right for a key, but not at the end of a drag.
+    const t = e.changedTouches[0];
+    if (Math.hypot(t.clientX - finger.x, t.clientY - finger.y) < 10) return;
+    el.disabled = true;
+    setTimeout(() => { el.disabled = false; });
+  };
+  el.addEventListener("touchend", up, { passive: true });
+  el.addEventListener("touchcancel", up, { passive: true });
+
+  let lifted: PointerEvent | undefined;
+  const pass = (e: PointerEvent) => {
+    e.stopPropagation();
+    canvas.dispatchEvent(new PointerEvent(e.type, e));
+  };
+  el.addEventListener("pointerdown", (e) => {
+    lifted = undefined;
+    canvas.setPointerCapture(e.pointerId); // once the finger moves, the canvas gets the pointer itself
+    pass(e);
+  });
+  for (const type of ["pointermove", "pointerup", "pointercancel"] as const) el.addEventListener(type, pass);
+  canvas.addEventListener("pointerup", (e) => { lifted = e; });
+  // Its own click comes after every touch and does not say where it was.
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (lifted) canvas.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: lifted.clientX, clientY: lifted.clientY }));
+    lifted = undefined;
+  });
+}
+
 let knob: HTMLLabelElement | undefined;
 let lastTick = 0;
-/** Safari ticks when a switch flips. */
 function tick() {
   const now = performance.now();
   if (now - lastTick < CLOSEST) return;
   lastTick = now;
+  if (finger.down >= 0 && now - finger.down > FOLLOWS) { finger.owes = now; return; }
+  // Up to iOS 26.4 a switch also ticks when script presses its label, for a second after a touch.
   if (!knob) {
     knob = document.createElement("label");
     knob.setAttribute("aria-hidden", "true");
     knob.style.cssText = "position:fixed;left:-99px;opacity:0;pointer-events:none";
-    const input = Object.assign(document.createElement("input"), { type: "checkbox", tabIndex: -1 });
-    input.setAttribute("switch", "");
-    knob.append(input);
+    knob.append(makeSwitch());
     document.body.append(knob);
   }
   knob.click();
@@ -144,8 +217,8 @@ function halt(voice: Voice) {
   }));
 }
 
-/** Angle between two teeth of the friction hinge, in radians. */
-const TOOTH = 0.075;
+/** Angle between two teeth of the friction hinge, in radians. An iPhone's short tick needs more of them to run together. */
+const TOOTH = IPHONE ? 0.045 : 0.075;
 let lastTooth = { index: NaN, at: -1e9 };
 
 export const haptics = {

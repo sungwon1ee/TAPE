@@ -9,7 +9,9 @@ html, body { height: 100%; overflow: hidden; background: #b9b2a4; color: var(--i
 .bleed #intro::backdrop { position: absolute; inset: 0 0 auto; height: var(--set); }
 #stage { opacity: 0; transition: opacity 0.7s; }
 .ready #stage { opacity: 1; }
-#stage canvas { touch-action: none; }
+#stage canvas, #touch { touch-action: none; }
+/* The switch an iPhone ticks with, over the canvas (src/haptics.ts). */
+#touch { appearance: none; width: 100%; height: 100%; opacity: 0; }
 body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 .tube { width: 680px; height: 510px; overflow: hidden; background: #000; box-shadow: 0 0 0 70px #000; }
