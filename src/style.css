@@ -1,4 +1,4 @@
-:root { color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
+:root { --notch: env(safe-area-inset-left, 0px); color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #b9b2a4; color: var(--ink); }
 #stage, #stage > *, #lines, #callouts { position: fixed; inset: 0; }
@@ -68,10 +68,11 @@ body:not([data-view="home"]) #callouts button { pointer-events: none; }
 .bleed body { position: relative; }
 .bleed :is(#hint, #slip, #about) { position: absolute; margin-bottom: var(--below); }
 
-/* A phone on its side: the slip fits beside the panel instead of over its keys. */
+/* A phone on its side: the slips fit beside the panel instead of over its keys. */
 @media (max-height: 480px) and (orientation: landscape) {
   #slip { left: auto; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 24vw; padding: 11px 14px 12px; font-size: 12px; }
   #slip span:first-child { font-size: 14px; }
+  body[data-view="screen"] #hint { left: auto; right: calc(16px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); translate: none; }
   #intro { width: min(640px, 100vw - 40px); }
   #intro[open] { display: flex; align-items: stretch; }
   .art { flex: 0 0 46%; min-height: 280px; }

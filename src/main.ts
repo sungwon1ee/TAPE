@@ -623,7 +623,7 @@ const callouts = notes.map((note) => {
 const v3 = new THREE.Vector3();
 function placeCallouts() {
   const behind = camera.position.z < 0 ? -1 : 1, placed: [number, number, number][] = [];
-  const reach = clamp(innerWidth * 0.1, 24, 150), k = clamp(innerHeight / 900, 0.6, 1);
+  const reach = clamp(innerWidth * 0.1, 24, 150), k = clamp(innerHeight / 900, 0.6, portrait() ? 1.3 : 1);
   for (const { note, el, line } of callouts) {
     const on = view === "home" && note.when() && !deck.doorBusy;
     el.hidden = !on;
@@ -683,8 +683,8 @@ deck.onChange = refresh;
 // ---------------------------------------------------------------- frame
 /** How far the picture runs on behind Safari's bars on an iPhone or iPad, in CSS pixels. The framing ignores it. */
 const BLEED = CSS.supports("-webkit-touch-callout", "none") ? { top: 64, bottom: 110 } : { top: 0, bottom: 0 };
-// On its side the address and the tabs are both at the top.
-const turnBleed = () => { if (BLEED.top) Object.assign(BLEED, innerWidth > innerHeight ? { top: 120, bottom: 40 } : { top: 64, bottom: 110 }); };
+// On its side, and always on an iPad, the address and the tabs are both at the top.
+const turnBleed = () => { if (BLEED.top) Object.assign(BLEED, innerWidth > innerHeight || Math.min(window.screen.width, window.screen.height) > 700 ? { top: 130, bottom: 40 } : { top: 64, bottom: 110 }); };
 /** The same view without the bleed, for the player behind the canvas. */
 const plainView = new THREE.PerspectiveCamera();
 function renderPlayer() {

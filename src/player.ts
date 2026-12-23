@@ -72,6 +72,7 @@ export class Player {
   private settle = 0;
   private guard = 0;
   private hold = 0;
+  private size?: [number, number];
   private unmuted = -Infinity;
   /** Clips run without sound until the viewer touches the page. */
   private silent = TOUCH_FIRST;
@@ -82,6 +83,7 @@ export class Player {
       this.silent = false;
       this.fadeIn(500);
     });
+    addEventListener("resize", () => this.fit());
     // A phone stops the clip when the page goes out of sight.
     document.addEventListener("visibilitychange", () => { if (!document.hidden && this.fresh) this.yt?.playVideo?.(); });
     const box = document.createElement("div");
@@ -121,6 +123,20 @@ export class Player {
   }
 
   /**
+   * On an iPhone on its side YouTube moves its picture over by the width of the notch and cuts off
+   * the other end. Laid out twice as large and shown at half the size, that costs half as much,
+   * which fits in what reaches past the LCD on both sides.
+   */
+  private fit() {
+    if (!this.yt || !this.size) return;
+    const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notch")) || 0, k = notch ? 2 : 1;
+    this.yt.setSize(Math.round(this.size[0] * k), Math.round(this.size[1] * k));
+    const style = this.yt.getIframe().style;
+    style.scale = `${1 / k}`;
+    style.translate = `calc(-50% - ${notch / k / 2}px) -50%`;
+  }
+
+  /**
    * Finds the footage inside the black bars of the 4:3 thumbnail. YouTube fits
    * the thumbnail the way the player fits the clip, bars burnt into the clip included.
    */
@@ -138,7 +154,8 @@ export class Player {
     if (tone) this.tone.setRGB(...tone, THREE.SRGBColorSpace).multiplyScalar(2.2);
     // Enlarge until the footage covers the whole panel, a hair over so no edge shows.
     const w = Math.max(W, H * footage) * spread * 1.015;
-    yt.setSize(Math.round(w), Math.round(w / clip + MARGIN * 2));
+    this.size = [w, w / clip + MARGIN * 2];
+    this.fit();
     yt.setVolume(this.volume);
     yt.mute();
     this.fresh = true;
