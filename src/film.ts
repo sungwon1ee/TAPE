@@ -134,14 +134,15 @@ export class Film {
     });
   }
 
-  setSize(width: number, height: number) {
+  /** `view` is the height the lens was framed for, when the picture runs on past it. */
+  setSize(width: number, height: number, view = height) {
     const ratio = this.renderer.getPixelRatio();
     const w = Math.floor(width * ratio), h = Math.floor(height * ratio);
     this.scene.setSize(w, h);
     this.sharp.setSize(w, h);
     this.beam.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     this.focus.uniforms.px.value.set(1 / w, 1 / h);
-    this.focus.uniforms.strength.value = h * 0.0075;
+    this.focus.uniforms.strength.value = view * ratio * 0.0075;
     this.shade.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     for (const t of [this.glowA, this.glowB]) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     this.occlusion.uniforms.size.value.set(this.shade.width, this.shade.height);

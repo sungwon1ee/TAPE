@@ -2,6 +2,11 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #b9b2a4; color: var(--ink); }
 #stage, #stage > *, #lines, #callouts { position: fixed; inset: 0; }
+/* On an iPhone the set runs on behind Safari's bars. Safari only draws there what scrolls with the page, so the page stands a little scrolled. */
+.bleed, .bleed body { height: auto; overflow: visible; }
+.bleed #stage { position: relative; inset: auto; overflow: hidden; }
+.bleed #stage > * { position: absolute; inset: auto; left: 0; top: 0; }
+.bleed #intro::backdrop { position: absolute; inset: 0 0 auto; height: var(--set); }
 #stage { opacity: 0; transition: opacity 0.7s; }
 .ready #stage { opacity: 1; }
 #stage canvas { touch-action: none; }
@@ -58,6 +63,10 @@ body:not([data-view="home"]) #callouts button { pointer-events: none; }
   #hint { width: max-content; bottom: calc(24px + env(safe-area-inset-bottom)); font-size: 18px; }
   #slip { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: none; }
 }
+
+/* Safari paints its bar in the colour of whatever is fixed next to it, so there the slips lie on the page instead. */
+.bleed body { position: relative; }
+.bleed :is(#hint, #slip, #about) { position: absolute; margin-bottom: var(--below); }
 
 /* A phone on its side: the slip fits beside the panel instead of over its keys. */
 @media (max-height: 480px) and (orientation: landscape) {

@@ -182,7 +182,8 @@ function viewpoint(v: View): [THREE.Vector3, THREE.Vector3] {
     return frame([...box(-2.5, 8.5, FLOOR, 5.5, -7, 7), ...tapes], PICK_FROM, { side: 0.04, top: 0.05, bottom: tall ? 0.15 : 0.12 });
   }
   return tall
-    ? frame(box(-12.2, 4.6, FLOOR, 5, 0, 7.5), new THREE.Vector3(-0.2, 0.13, 1), { side: 0.03, top: 0.44, bottom: 0.2 })
+    // With the panel shut the camcorder itself takes the middle; open, there has to be room for both.
+    ? frame(lcdGoal > 0.35 ? box(-12.2, 4.6, FLOOR, 5, 0, 7.5) : box(-8.1, 6.3, FLOOR, 5, 0, 7.5), new THREE.Vector3(-0.2, 0.13, 1), { side: 0.03, top: 0.44, bottom: 0.2 })
     : frame([...box(-14, 14, FLOOR, 5, 0, 6), new THREE.Vector3(0, FLOOR, 13)], new THREE.Vector3(-0.2, 0.12, 1), { side: 0.1, top: 0.36, bottom: 0.06 });
 }
 
@@ -274,7 +275,10 @@ function push(point: THREE.Vector3, normal: THREE.Vector3, force: number) {
 }
 
 let lcdAngle = 0, lcdGoal = 0, lcdVelocity = 0, lcdTick = 0, lcdHeld = false;
-function swingLcd(open: boolean) { lcdGoal = open ? Camcorder.LCD_OPEN : 0; }
+function swingLcd(open: boolean) {
+  lcdGoal = open ? Camcorder.LCD_OPEN : 0;
+  if (view === "home" && portrait()) look("home");
+}
 
 const dialAngle: Record<Power, number> = { vtr: degToRad(40), off: 0, camera: degToRad(-40) };
 const dialSpring = new Spring(0, 620, 26);
@@ -622,7 +626,7 @@ function placeCallouts() {
     const text = note.text();
     if (el.textContent !== text) el.textContent = text;
     cam.anchors[note.at].getWorldPosition(v3).project(camera);
-    const x = (v3.x * 0.5 + 0.5) * innerWidth, y = (-v3.y * 0.5 + 0.5) * innerHeight;
+    const x = (v3.x * 0.5 + 0.5) * innerWidth, y = (-v3.y * 0.5 + 0.5) * (innerHeight + BLEED.top + BLEED.bottom) - BLEED.top;
     const w = el.offsetWidth;
     // Stay inside the window however narrow it is.
     const left = clamp(note.side * behind < 0 ? x - reach - w : x + reach, 8, innerWidth - w - 8);
@@ -671,17 +675,48 @@ function refresh() {
 deck.onChange = refresh;
 
 // ---------------------------------------------------------------- frame
+/** How far the picture runs on behind Safari's bars on an iPhone or iPad, in CSS pixels. The framing ignores it. */
+const BLEED = CSS.supports("-webkit-touch-callout", "none") ? { top: 64, bottom: 110 } : { top: 0, bottom: 0 };
+// On its side the address and the tabs are both at the top.
+const turnBleed = () => { if (BLEED.top) Object.assign(BLEED, innerWidth > innerHeight ? { top: 120, bottom: 40 } : { top: 64, bottom: 110 }); };
+/** The same view without the bleed, for the player behind the canvas. */
+const plainView = new THREE.PerspectiveCamera();
+function renderPlayer() {
+  plainView.copy(camera);
+  plainView.clearViewOffset();
+  css.render(cssScene, plainView);
+}
+const settle = () => { if (scrollY !== BLEED.top) scrollTo(0, BLEED.top); };
+if (BLEED.top) {
+  document.documentElement.classList.add("bleed");
+  history.scrollRestoration = "manual";
+  addEventListener("scroll", settle);
+  // The page is only ever scrolled to that one place. The sheet may still scroll inside itself.
+  addEventListener("touchmove", (e) => {
+    if (!(intro.scrollHeight > intro.clientHeight && intro.contains(e.target as Node)) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+}
+
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  turnBleed();
+  const w = innerWidth, h = innerHeight, all = h + BLEED.top + BLEED.bottom;
   camera.aspect = w / h;
+  if (BLEED.top) camera.setViewOffset(w, h, 0, -BLEED.top, w, all);
   camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  film.setSize(w, h);
+  renderer.setSize(w, all);
+  film.setSize(w, all, h);
   css.setSize(w, h);
+  if (BLEED.top) {
+    stage.style.height = `${all}px`;
+    css.domElement.style.top = `${BLEED.top}px`;
+    document.documentElement.style.setProperty("--below", `${BLEED.bottom}px`);
+    document.documentElement.style.setProperty("--set", `${all}px`);
+    settle();
+  }
   // A tall window gets a smaller poster, hung a little higher, so the title still fits.
   const size = portrait() ? 0.4 : 1;
   wall.scale.setScalar(size);
-  wall.position.set(portrait() ? 3.2 - size * 7.6 : 0, portrait() ? 3.4 - 3.55 * (1 - size) : 0, -30.1 * (1 - size));
+  wall.position.set(portrait() ? 5.9 - size * 7.6 : 0, portrait() ? 3.4 - 3.55 * (1 - size) : 0, -30.1 * (1 - size));
   if (view === "door") layTapes(true, 0.01);
   const [p, t] = viewpoint(view);
   if (view === "home") { homeZ = p.z; homeReach = p.distanceTo(t); }
@@ -787,19 +822,19 @@ function tick(now: number) {
   spill.color.lerp(video ? player.tone : screen.tone, 0.08);
   spill.intensity += ((deck.lcdOpen && (video || screen.picture !== "off") ? 5 : 0) - spill.intensity) * 0.1;
   const focus = focusDistance();
-  sun.update(now / 1000, focus, innerHeight * renderer.getPixelRatio());
+  sun.update(now / 1000, focus, renderer.domElement.height);
   film.render(scene, camera, now / 1000, focus, sun);
   // The player also has to be in the page while it loads, behind the opaque canvas.
   if (deck.power === "vtr") {
     cam.anchors.screen.getWorldPosition(player.object.position);
     cam.anchors.screen.getWorldQuaternion(player.object.quaternion);
-    css.render(cssScene, camera);
+    renderPlayer();
   }
   placeCallouts();
 }
 
 resize();
-css.render(cssScene, camera); // attaches the player's element before YouTube needs it
+renderPlayer(); // attaches the player's element before YouTube needs it
 look("home", 0.01);
 refresh();
 renderer.setAnimationLoop(tick);
