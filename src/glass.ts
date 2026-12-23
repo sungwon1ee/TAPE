@@ -15,7 +15,8 @@ type Pane = { width: number; height: number; x: number; y: number };
  * alpha lets the picture through.
  */
 export class Glass {
-  private room = new Surroundings(daylight(5));
+  // The glass samples only the 128px and 8px mip levels. One extra level softens fine edges.
+  private room = new Surroundings(daylight(5), 256);
   /** Replaces the canvas, so the player behind it shows through the glass. */
   readonly window: THREE.ShaderMaterial;
   /** The same glass laid over the camera's own pictures. */
@@ -63,9 +64,9 @@ export class Glass {
           vec3 to=normalize(p+d*t-at);
           // The eye is focused on the picture, so the room behind it stays a little soft.
           vec3 sx=normalize(cross(to,vec3(.01,1.,.02))), sy=cross(to,sx), seen=vec3(0.);
-          for(int i=0;i<16;i++){ float q=sqrt((float(i)+.5)/16.)*.03, a=float(i)*2.39996; seen+=textureLod(room,to+sx*cos(a)*q+sy*sin(a)*q,2.).rgb; }
+          for(int i=0;i<16;i++){ float q=sqrt((float(i)+.5)/16.)*.03, a=float(i)*2.39996; seen+=textureLod(room,to+sx*cos(a)*q+sy*sin(a)*q,1.).rgb; }
           seen/=16.;
-          vec3 haze=textureLod(room,to,6.).rgb;
+          vec3 haze=textureLod(room,to,5.).rgb;
           vec2 mark=texture2D(marks,c+.5).rg; // grease, dust
           float fresnel=.045+.95*pow(1.-facing,5.);
           vec4 s=sun*vec4(p,1.); vec2 q=s.xy/s.w; vec3 l=normalize(from-p);

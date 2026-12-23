@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { barcode, canvas, FONTS, grain, noiseCanvas, reliefTexture, toTexture, wearCanvas, type TapeStyle } from "./art";
 import { another, boxUV, finishes, life } from "./finish";
+import { repeatPart } from "./rendering";
 import { sheet } from "./collage";
 
 /** An 8 mm cassette, in cm. It lies in X/Y with its printed face towards +Z. */
@@ -205,7 +206,9 @@ export function makeCassette(style: TapeStyle, n = 0) {
   label.rotation.z = ((n * 7) % 5 - 2) * 0.0028;
 
   // Grip ribs on the short sides, and the sockets on the underside.
-  for (const s of [-1, 1]) for (let i = 0; i < 8; i++) add(boxUV(new RoundedBoxGeometry(0.06, 0.09, 0.95, 2, 0.02)), m.lid, s * (W / 2), 1.0 - i * 0.2, 0);
+  repeatPart(add(boxUV(new RoundedBoxGeometry(0.06, 0.09, 0.95, 2, 0.02)), m.lid, 0, 0, 0), 16, (rib, i) => {
+    rib.position.set(i < 8 ? -W / 2 : W / 2, 1 - (i % 8) * 0.2, 0);
+  });
   for (const x of [-1.55, 1.55]) add(new THREE.RingGeometry(0.28, 0.6, 40), m.hub, x, WINDOW.y, -0.592).rotation.y = Math.PI;
   return g;
 }

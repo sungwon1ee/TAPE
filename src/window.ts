@@ -35,9 +35,12 @@ export function daylight(power: number) {
 
 /** A cube photograph of the room from one point, leaving out whatever is in `hide`. */
 export class Surroundings {
-  private target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  private eye = new THREE.CubeCamera(0.5, 300, this.target);
-  constructor(readonly window: THREE.Mesh) {}
+  private target: THREE.WebGLCubeRenderTarget;
+  private eye: THREE.CubeCamera;
+  constructor(readonly window: THREE.Mesh, size = 512) {
+    this.target = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.eye = new THREE.CubeCamera(0.5, 300, this.target);
+  }
   get texture() { return this.target.texture; }
 
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, hide: THREE.Object3D[]) {
@@ -45,6 +48,7 @@ export class Surroundings {
     hide.forEach((o) => (o.visible = false));
     renderer.shadowMap.autoUpdate = false; // last frame's shadows will do for all six sides
     scene.add(this.window);
+    this.window.updateMatrixWorld();
     this.eye.position.copy(at);
     this.eye.updateMatrixWorld(true);
     this.eye.update(renderer, scene);

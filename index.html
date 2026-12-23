@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#b9b2a4" />
     <title>TAPE</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="preconnect" href="https://i.ytimg.com" crossorigin />
+    <link rel="preload" as="image" href="/src/materials/oak-mobile-color.webp" media="(pointer: coarse)" crossorigin />
+    <link rel="preload" as="image" href="/src/materials/oak-color.webp" media="not (pointer: coarse)" crossorigin />
   </head>
   <body>
     <div id="stage"></div>
@@ -21,6 +25,19 @@
         <form method="dialog"><button>구경하기</button></form>
       </div>
     </dialog>
+    <script>
+      // Let newcomers read the sheet while the 3D engine downloads, even in private browsing.
+      {
+        const sheet = document.getElementById("intro");
+        let seen = false;
+        try { seen = localStorage.getItem("tape-intro") === "1"; } catch {}
+        if (!seen) sheet.showModal();
+        sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
+        sheet.addEventListener("close", () => {
+          try { localStorage.setItem("tape-intro", "1"); } catch {}
+        });
+      }
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

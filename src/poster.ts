@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { canvas, grain, PAPER, reliefTexture, toner, toTexture } from "./art";
 import { sheet } from "./collage";
+import { mobile } from "./rendering";
 
 const YELLOW = "#e8e01c";
 /** The poster in cm: where it hangs, and how many canvas pixels print one cm. */
-const W = 62, H = 25.6, LEFT = -23.4, BOTTOM = -3.55, PX = 64;
+const W = 62, H = 25.6, LEFT = -23.4, BOTTOM = -3.55, PX = mobile ? 48 : 64;
 const WALL = -30.1;
 
 let seed = 41;
@@ -12,6 +13,7 @@ const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const load = (src: string) => new Promise<HTMLImageElement>((ok, no) => {
   const i = new Image();
   i.crossOrigin = "anonymous";
+  i.fetchPriority = "low";
   i.onload = () => ok(i);
   i.onerror = no;
   i.src = src;
@@ -23,7 +25,7 @@ export function frame(id: string, size: string) {
   let f = frames.get(path);
   if (!f) frames.set(path, f = (async () => {
     for (const [host, wait] of [["i.ytimg.com", 0], ["img.youtube.com", 500], ["i.ytimg.com", 3000]] as const) {
-      await new Promise((r) => setTimeout(r, wait));
+      if (wait) await new Promise((r) => setTimeout(r, wait));
       const img = await load(`https://${host}/${path}`).catch(() => null);
       if (img) return img;
     }
@@ -32,7 +34,7 @@ export function frame(id: string, size: string) {
   return f;
 }
 /** The same for those who cannot wait: the room must open even if it never arrives. */
-export const still = (id: string, size: string) => Promise.race([frame(id, size), new Promise<null>((r) => setTimeout(r, 4000, null))]);
+export const still = (id: string, size: string, timeout = 4000) => Promise.race([frame(id, size), new Promise<null>((r) => setTimeout(r, timeout, null))]);
 type P = [number, number];
 
 /** Polygon with rounded corners, sampled finely enough to be warped afterwards. */
@@ -191,7 +193,7 @@ const FRAMES = [
 ];
 
 /** The poster, printed again if frames turn up after the room has opened. `hang` sees every print. */
-export async function poster(hang: (print: THREE.Group) => void) {
+export function poster(hang: (print: THREE.Group) => void) {
   const wall = new THREE.Group();
   const put = (images: (HTMLImageElement | null)[]) => {
     for (const old of [...wall.children]) {
@@ -207,9 +209,11 @@ export async function poster(hang: (print: THREE.Group) => void) {
     hang(print);
     wall.add(print);
   };
-  const first = await Promise.all(FRAMES.map(([id, size]) => still(id, size)));
-  put(first);
-  if (first.includes(null)) void Promise.all(FRAMES.map(([id, size]) => frame(id, size))).then((all) => {
+  // Return the mount immediately. Print the title even if some photos are slow or unavailable.
+  void Promise.all(FRAMES.map(([id, size]) => still(id, size, 1200))).then(async (first) => {
+    put(first);
+    if (!first.includes(null)) return;
+    const all = await Promise.all(FRAMES.map(([id, size]) => frame(id, size)));
     if (all.some((img, i) => img && !first[i])) put(all);
   });
   return wall;

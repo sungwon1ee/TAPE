@@ -6,7 +6,7 @@ import { cracks, develop, frame, photocopy, still } from "./poster";
 type P = [number, number];
 
 const CLIP = ["4XYeZvk7S7w", "sddefault"] as const;
-void frame(...CLIP); // sent for early, before a phone is busy with its first look at the room
+if (document.querySelector<HTMLDialogElement>("#intro")?.open) void frame(...CLIP);
 
 let seed = 97;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -128,4 +128,5 @@ function compose(page: HTMLCanvasElement, cut: HTMLCanvasElement, renderer: THRE
   if (picture) x.drawImage(photocopy(picture, [30, 62, 574, 356], w, h), 0, 0, w, h);
   cracks(x, w, h, 2, 1);
   grain(x, w, h, 0.22);
+  page.parentElement?.classList.add("printed");
 }

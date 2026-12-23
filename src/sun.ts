@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { canvas } from "./art";
+import { mobile } from "./rendering";
 import { SUN_RANGE } from "./shadow";
 
-const SIZE = 2048;
+const SIZE = mobile ? 1024 : 1536;
 
 /**
  * Late sun past a tree. Three depths of foliage, each blurred by how far it is
@@ -48,7 +49,9 @@ export class Sun {
     l.target.position.set(2, 1, -4);
     l.map = this.map.texture;
     l.castShadow = true;
-    l.shadow.mapSize.set(4096, 4096);
+    const size = mobile ? 2560 : 3072;
+    l.shadow.mapSize.set(size, size);
+    l.shadow.autoUpdate = false;
     l.shadow.camera.near = SUN_RANGE.near;
     l.shadow.camera.far = SUN_RANGE.far;
     l.shadow.bias = -0.00012;
@@ -192,8 +195,13 @@ export class Sun {
     });
   }
 
-  /** Draws this moment's leaves; call once per frame before the scene. */
-  render(renderer: THREE.WebGLRenderer) {
+  private lastWind = -Infinity;
+
+  /** Only the leaves move. The light and its depth map stay put as the tree sways. */
+  render(renderer: THREE.WebGLRenderer, now: number, refresh: boolean) {
+    if (!refresh && (this.still || now - this.lastWind < 1000 / 20 - 1)) return;
+    this.lastWind = now;
+    this.leaves.uniforms.time.value = this.still ? 0 : (now / 1000) % 5000;
     renderer.setRenderTarget(this.map);
     renderer.render(this.quad, this.quadCamera);
     renderer.setRenderTarget(null);
@@ -205,7 +213,6 @@ export class Sun {
     u.height.value = height;
     if (this.still) return;
     u.time.value = time;
-    this.leaves.uniforms.time.value = time % 5000;
   }
 
   get cookie() { return this.map.texture; }

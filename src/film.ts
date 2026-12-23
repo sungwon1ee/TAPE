@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import { mobile } from "./rendering";
+
+const FOCUS_SAMPLES = mobile ? 18 : 22;
+const AIR_STEPS = mobile ? 18 : 22;
 
 /**
  * Photographs the 3D scene: contact shadows, sunlit air, a lens that can only
@@ -9,11 +13,11 @@ const vertexShader = "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(po
 
 export class Film {
   private scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
-  private shade = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private shade = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RedFormat, depthBuffer: false });
   private glowA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private glowB = this.glowA.clone();
   private sharp = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-  private beam = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private beam = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RedFormat, type: THREE.HalfFloatType, depthBuffer: false });
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private quadScene = new THREE.Scene().add(this.quad);
   private quadCamera = new THREE.Camera();
@@ -24,6 +28,7 @@ export class Film {
     vec3 at(vec2 uv){ vec4 p=inverse*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return p.xyz/p.w; }
     void main(){
       vec3 p=at(vUv); vec2 px=1./size;
+      if(-p.z>=85.){ gl_FragColor=vec4(1.); return; }
       vec3 l=p-at(vUv-vec2(px.x,0.)), r=at(vUv+vec2(px.x,0.))-p, d=p-at(vUv-vec2(0.,px.y)), u=at(vUv+vec2(0.,px.y))-p;
       vec3 n=normalize(cross(abs(l.z)<abs(r.z)?l:r, abs(d.z)<abs(u.z)?d:u));
       float spin=6.2831*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))), dark=0.;
@@ -48,16 +53,18 @@ export class Film {
     void main(){
       vec4 q=inverse*vec4(vec3(vUv,texture2D(depth,vUv).r)*2.-1.,1.); vec3 end=q.xyz/q.w;
       vec3 a=(world*vec4(0.,0.,0.,1.)).xyz, b=(world*vec4(end,1.)).xyz; float len=min(length(b-a),170.); vec3 dir=normalize(b-a);
-      float start=max(0.,len-62.), stepLen=(len-start)/28., sum=0.;
+      float start=max(0.,len-62.), stepLen=(len-start)/${AIR_STEPS}., sum=0.;
       float j=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-      for(int i=0;i<28;i++){
+      for(int i=0;i<${AIR_STEPS};i++){
         vec3 p=a+dir*(start+(float(i)+j)*stepLen);
         vec4 s=sun*vec4(p,1.); vec2 uv=s.xy/s.w;
         if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.){
+          float lit=smoothstep(.12,.85,textureLod(cookie,uv,0.).g);
+          if(lit==0.) continue;
           // The dust hangs unevenly and rolls slowly, so the shafts are never quite solid.
           vec3 w=p+vec3(time*.35,-time*.08,time*.12);
           float thick=.45+.8*n(w*.16)+.35*n(w*.47);
-          sum+=smoothstep(.12,.85,texture2D(cookie,uv).g)*thick;
+          sum+=lit*thick;
         }
       }
       gl_FragColor=vec4(vec3(sum*stepLen/62.),1.);
@@ -66,20 +73,28 @@ export class Film {
   // Everything off the plane of focus spreads into a disc the size of its blur.
   private focus = this.pass({ map: this.scene.texture, depth: this.scene.depthTexture, px: new THREE.Vector2(), inverse: new THREE.Matrix4(), distance: 50, strength: 1 }, `
     uniform sampler2D map, depth; uniform vec2 px; uniform mat4 inverse; uniform float distance, strength;
-    float z(vec2 uv){ vec4 p=inverse*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return -p.z/p.w; }
+    float z(vec2 uv){
+      float d=texture2D(depth,uv).r*2.-1.;
+      return -inverse[3].z/(inverse[2].w*d+inverse[3].w);
+    }
     float disc(float d){ return clamp(max(0.,abs(d-distance)/d-.09)*strength,0.,strength*.62); }
     void main(){
-      vec4 mid=texture2D(map,vUv); float d=z(vUv), own=disc(d); vec4 c=mid; float w=1.;
+      vec4 mid=texture2D(map,vUv);
+      // The LCD is composited over real video. It never takes part in the blur.
+      if(mid.a<.995){ gl_FragColor=mid; return; }
+      float d=z(vUv), own=disc(d); vec4 c=mid; float w=1.;
       float spin=6.2831*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
       float reach=max(own,strength*.3);
-      for(int i=0;i<26;i++){
-        float r=sqrt((float(i)+.5)/26.)*reach, a=spin+float(i)*2.39996;
-        vec2 uv=vUv+vec2(cos(a),sin(a))*r*px; float sd=z(uv), sr=disc(sd);
+      vec2 dir=vec2(cos(spin),sin(spin));
+      for(int i=0;i<${FOCUS_SAMPLES};i++){
+        float r=sqrt((float(i)+.5)/${FOCUS_SAMPLES}.)*reach;
+        vec2 uv=vUv+dir*r*px; float sd=z(uv), sr=disc(sd);
+        dir=mat2(-.737369,.675490,-.675490,-.737369)*dir; // golden angle
         // Things behind may not smear over sharper things in front of them.
         float k=smoothstep(r-1.,r+1.,sd>d?min(sr,own):sr);
         vec4 s=texture2D(map,uv); c+=s*k; w+=k;
       }
-      c/=w; gl_FragColor=mid.a<.995?mid:vec4(c.rgb/max(c.a,.001)*mid.a,mid.a);
+      c/=w; gl_FragColor=vec4(c.rgb/max(c.a,.001)*mid.a,mid.a);
     }`);
 
   private bright = this.pass({ map: this.scene.texture }, `
@@ -127,6 +142,14 @@ export class Film {
     this.quad.frustumCulled = false;
   }
 
+  prepare(scene: THREE.Scene, camera: THREE.Camera) {
+    // Match the linear target used by render(), not the canvas's tone-mapped output.
+    this.renderer.setRenderTarget(this.glowA);
+    const ready = this.renderer.compileAsync(scene, camera);
+    this.renderer.setRenderTarget(null);
+    return ready;
+  }
+
   private pass(values: Record<string, unknown>, main: string) {
     return new THREE.ShaderMaterial({
       uniforms: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }])),
@@ -134,9 +157,10 @@ export class Film {
     });
   }
 
+  get height() { return this.scene.height; }
+
   /** `view` is the height the lens was framed for, when the picture runs on past it. */
-  setSize(width: number, height: number, view = height) {
-    const ratio = this.renderer.getPixelRatio();
+  setSize(width: number, height: number, view: number, ratio: number) {
     const w = Math.floor(width * ratio), h = Math.floor(height * ratio);
     this.scene.setSize(w, h);
     this.sharp.setSize(w, h);
@@ -157,13 +181,15 @@ export class Film {
     this.renderer.render(this.quadScene, this.quadCamera);
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number, distance: number, sun: { light: THREE.SpotLight; cookie: THREE.Texture }) {
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number, distance: number, sun: { light: THREE.SpotLight; cookie: THREE.Texture }, depthChanged: boolean) {
     this.renderer.setRenderTarget(this.scene);
     this.renderer.render(scene, camera);
-    this.occlusion.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
-    // Shadows gather within about a centimetre, whatever the distance.
-    this.occlusion.uniforms.scale.value = (this.shade.height / 2) * camera.projectionMatrix.elements[5] * 1.1;
-    this.draw(this.occlusion, this.shade);
+    // Only geometry writes depth. Moving leaves, airborne dust and the LCD picture do not.
+    if (depthChanged) {
+      this.occlusion.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
+      this.occlusion.uniforms.scale.value = (this.shade.height / 2) * camera.projectionMatrix.elements[5] * 1.1;
+      this.draw(this.occlusion, this.shade);
+    }
     const a = this.air.uniforms;
     a.inverse.value.copy(camera.projectionMatrixInverse);
     a.world.value.copy(camera.matrixWorld);

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mobile } from "./rendering";
 
 /**
  * Shadows that behave: crisp where a thing touches the desk, softer the further
@@ -14,27 +15,33 @@ export function softShadows(renderer: THREE.WebGLRenderer) {
   const start = chunk.indexOf("float depth = textureLod( shadowMap, shadowCoord.xy, 0.0 ).r;");
   const last = chunk.indexOf("#endif", start) + "#endif".length;
   if (start < 0) return console.warn("three changed its shadow shader; shadows will be hard-edged");
+  const search = mobile ? 10 : 14, filter = mobile ? 16 : 20;
   const range = `${(NEAR * FAR).toFixed(1)}/(${FAR.toFixed(1)}-DEPTH*${(FAR - NEAR).toFixed(1)})`;
   THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, start) + `
     #define SUN_CM(DEPTH) (${range})
     float here = SUN_CM(shadowCoord.z), toMap = 1. / (here * ${SPREAD});
     float spin = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+    vec2 first = vec2(cos(spin), sin(spin)), dir = first;
+    const mat2 turn = mat2(-.737369, .675490, -.675490, -.737369); // golden angle
     float gap = 0., found = 0.;
-    for (int i = 0; i < 18; i++) {
-      float r = sqrt((float(i) + .5) / 18.) * 1.7, a = float(i) * 2.3999632 + spin;
-      float d = SUN_CM(textureLod(shadowMap, shadowCoord.xy + vec2(cos(a), sin(a)) * r * toMap, 0.).r);
+    for (int i = 0; i < ${search}; i++) {
+      float r = sqrt((float(i) + .5) / ${search}.) * 1.7;
+      float d = SUN_CM(textureLod(shadowMap, shadowCoord.xy + dir * r * toMap, 0.).r);
+      dir = turn * dir;
       if (d < here - .07 - r * 2.) { gap += here - d; found += 1.; }
     }
     float mid = SUN_CM(textureLod(shadowMap, shadowCoord.xy, 0.).r);
     if (mid < here - .07) { gap += here - mid; found += 1.; }
     if (found > 0.) {
+      dir = first;
       float blur = clamp(gap / found * .055, .035, 1.7), open = 0.;
-      for (int i = 0; i < 26; i++) {
-        float r = sqrt((float(i) + .5) / 26.) * blur, a = float(i) * 2.3999632 + spin;
-        float d = SUN_CM(textureLod(shadowMap, shadowCoord.xy + vec2(cos(a), sin(a)) * r * toMap, 0.).r);
+      for (int i = 0; i < ${filter}; i++) {
+        float r = sqrt((float(i) + .5) / ${filter}.) * blur;
+        float d = SUN_CM(textureLod(shadowMap, shadowCoord.xy + dir * r * toMap, 0.).r);
+        dir = turn * dir;
         open += step(here - .07 - r * 2., d);
       }
-      shadow = open / 26.;
+      shadow = open / ${filter}.;
     }
   ` + chunk.slice(last);
 }

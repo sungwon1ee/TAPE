@@ -316,7 +316,9 @@ let head: THREE.BufferGeometry | undefined;
 /** A pan head with a real Phillips recess, facing +Z: rolled edge, turned crown, walls that lean in to a point, grime in the corners. */
 function screwHead() {
   if (head) return head;
-  const RINGS = 84, ROUND = 224, step = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // The head is only 3.8 mm across. Keep enough samples for the recessed cross even at full zoom.
+  const RINGS = 36, ROUND = 112;
+  const step = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   /** Distance outside the cross; negative inside it. */
   const cross = (x: number, y: number) => {
     const a = Math.max(Math.abs(x), Math.abs(y)), b = Math.min(Math.abs(x), Math.abs(y));
@@ -391,8 +393,10 @@ export function lacquer(desk: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandar
         {
           // Pores: short dark dashes along the grain, fading out before they get finer than a pixel.
           float px=length(fwidth(vDesk)), near=1.-smoothstep(.006,.03,px);
-          float pore=smoothstep(.70,.86,dNoise(vDesk*vec2(64.,3.4)))*.6+smoothstep(.66,.9,dNoise(vDesk*vec2(110.,7.)+9.))*.45;
-          diffuseColor.rgb*=1.-pore*.42*near;
+          if(near>0.){
+            float pore=smoothstep(.70,.86,dNoise(vDesk*vec2(64.,3.4)))*.6+smoothstep(.66,.9,dNoise(vDesk*vec2(110.,7.)+9.))*.45;
+            diffuseColor.rgb*=1.-pore*.42*near;
+          }
           // Boards age unevenly over a hand's breadth.
           diffuseColor.rgb*=.86+.26*dNoise(vDesk*vec2(.13,.03)+3.);
           used=texture2D(scuffs,vDesk*.045).g;

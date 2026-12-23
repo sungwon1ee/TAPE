@@ -2,12 +2,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS3DRenderer } from "three/examples/jsm/renderers/CSS3DRenderer.js";
 import gsap from "gsap";
-import "@fontsource/anton";
-import "@fontsource/special-elite";
-import "@fontsource/caveat";
-import "@fontsource/black-han-sans";
-import "@fontsource/dela-gothic-one";
-import "./style.css";
 import { loadFonts } from "./art";
 import { Camcorder, type PartName } from "./camcorder";
 import { makeCassette } from "./cassette";
@@ -25,20 +19,22 @@ import { sound } from "./sound";
 import { softShadows } from "./shadow";
 import { Spring } from "./spring";
 import { Glass } from "./glass";
-import { bareWalls, ROOM } from "./room";
+import { bareWalls, ROOM, surface } from "./room";
+import { mobile, RenderScale, trackMotion } from "./rendering";
 import { roomScene, Sun } from "./sun";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const stage = $("#stage");
 const { degToRad, clamp } = THREE.MathUtils;
 
-await loadFonts();
+// Only the lettering painted into the 3D textures needs fonts before drawing.
+const fonts = loadFonts();
 
 // ---------------------------------------------------------------- renderers
 const css = new CSS3DRenderer();
 stage.append(css.domElement);
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// Film already multisamples the 3D scene. The canvas only receives a full-screen quad.
+const renderer = new THREE.WebGLRenderer({ alpha: true, depth: false });
 softShadows(renderer);
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.domElement.setAttribute("aria-label", "3D 캠코더. 버튼을 눌러 조작하세요.");
@@ -47,9 +43,12 @@ feelThrough(renderer.domElement);
 const film = new Film(renderer);
 
 const scene = new THREE.Scene();
+// tick() updates world matrices once for all views, including the feed and cube reflections.
+scene.matrixWorldAutoUpdate = false;
 scene.background = new THREE.Color("#e2d4b4");
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(roomScene(), 0.02).texture;
+pmrem.dispose();
 scene.environmentIntensity = 1.45;
 const cssScene = new THREE.Scene();
 const FOV = 28;
@@ -57,34 +56,30 @@ const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 520);
 
 // ---------------------------------------------------------------- set
 const FLOOR = -3.96;
-const scan = (name: string, w: number, h: number, repeat: [number, number]) => {
-  const map = (kind: string) => {
-    const t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}materials/${name}-${kind}.jpg`);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(...repeat);
-    t.anisotropy = 16;
-    if (kind === "color") t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: map("color"), normalMap: map("normal"), roughnessMap: map("rough") }));
-  m.receiveShadow = true;
-  return m;
-};
 // Walls and paper take less of the room's bounce than the machine, which keeps the leaf shadows deep.
 const dim = (part: THREE.Object3D) => part.traverse((o) => {
   if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: scene.environment, envMapIntensity: 0.4 });
 });
-const wall = await poster(dim);
-const sweep = scan("beige_wall_001", 124, 220, [2.4, 4.3]);
+let refreshScene = true, reflected = -1, lensSeen = false;
+function roomChanged() {
+  refreshScene = true;
+  reflected = -1;
+  lensSeen = false;
+}
+renderer.domElement.addEventListener("webglcontextrestored", roomChanged);
+const sweep = surface("wall", 124, 220, [2.4, 4.3], roomChanged);
 sweep.material.color.set("#eef0f2").multiplyScalar(1.5);
 sweep.position.set(2, 60, -30.2);
-const desk = scan("oak_veneer_01", 180, 180, [4.6, 4.6]);
+const desk = surface("oak", 180, 180, [4.6, 4.6], roomChanged);
+const wall = poster((print) => { dim(print); roomChanged(); });
 lacquer(desk);
 desk.rotation.x = -Math.PI / 2;
 desk.position.set(0, FLOOR, 40);
 const plain = bareWalls(sweep.material);
-scene.add(wall, sweep, desk, plain);
+scene.add(sweep, desk, plain);
 [sweep, desk, plain].forEach(dim);
+// Let the machine and paper fill depth before shading the large surfaces behind them.
+sweep.renderOrder = desk.renderOrder = plain.renderOrder = 1;
 
 // Late sun through a window, and the blue-grey daylight that fills its shadows.
 const sun = new Sun();
@@ -92,6 +87,7 @@ scene.add(sun.light, sun.light.target, sun.dust, new THREE.HemisphereLight("#dde
 
 // ---------------------------------------------------------------- machine
 const screen = new Screen();
+await fonts;
 const cam = new Camcorder(screen.material);
 scene.add(cam.group);
 const glass = new Glass(Camcorder.SCREEN_W, Camcorder.SCREEN_H, Camcorder.PANE, sun.light, sun.cookie, screen.osd, screen.blank);
@@ -105,7 +101,6 @@ glass.border.position.set(-Camcorder.PANE.x, -Camcorder.PANE.y, 0.005);
 const spill = new THREE.PointLight("#ffffff", 0, 16, 2);
 spill.position.set(0, 0, 1.6);
 cam.anchors.screen.add(spill);
-let reflected = -1, lensSeen = false;
 const player = new Player();
 cssScene.add(player.object);
 player.object.scale.setScalar(Camcorder.SCREEN_W / 640);
@@ -127,6 +122,11 @@ const cassettes = TAPES.map((info, i) => {
 });
 cassettes[0].node.visible = false;
 deck.insert(TAPES[0]);
+
+// Compile the off-screen materials together, including the LCD and the hidden sides of the tapes.
+// The poster can finish independently even if the thumbnail server is slow.
+await film.prepare(scene, camera);
+scene.add(wall);
 
 // ---------------------------------------------------------------- viewpoints
 type View = "home" | "screen" | "door";
@@ -528,7 +528,13 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   const bias = h.part === "zoom" ? clamp(local.z / 0.8, -1, 1) : h.part === "dial" ? local.x : 0;
   held = { name: h.part, x: e.clientX, lastX: e.clientX, dragged: false, screen: h.hit.object === cam.screen || h.hit.object === cam.hole, bias };
   if (h.part === "lcd" || h.part === "door") return;
-  const n = h.hit.face!.normal.clone().transformDirection(h.hit.object.matrixWorld);
+  const n = h.hit.face!.normal.clone();
+  if (h.hit.object instanceof THREE.InstancedMesh && h.hit.instanceId !== undefined) {
+    const instance = new THREE.Matrix4();
+    h.hit.object.getMatrixAt(h.hit.instanceId, instance);
+    n.transformDirection(instance);
+  }
+  n.transformDirection(h.hit.object.matrixWorld);
   push(h.hit.point, n, h.part === "rec" ? 2.4 : 1.3);
   pressDown(h.part, bias);
 }, { capture: true });
@@ -606,12 +612,7 @@ function handOut() {
   });
 }
 $("#about").addEventListener("click", handOut);
-intro.addEventListener("click", (e) => { if (e.target === intro) intro.close(); }); // beside the paper
-intro.addEventListener("close", () => {
-  sound.unlock();
-  try { localStorage.setItem("tape-intro", "1"); } catch { /* private window: it shows again next time */ }
-});
-const newcomer = () => { try { return !localStorage.getItem("tape-intro"); } catch { return true; } };
+intro.addEventListener("close", () => sound.unlock());
 
 // ---------------------------------------------------------------- handwriting around the camera
 type Note = { at: string; text: () => string; side: -1 | 1; dy: number; when: () => boolean; go: () => void };
@@ -630,6 +631,8 @@ const callouts = notes.map((note) => {
   return { note, el, line };
 });
 
+let notesChanged = true;
+document.fonts.addEventListener("loadingdone", () => { notesChanged = true; });
 const v3 = new THREE.Vector3();
 function placeCallouts() {
   const behind = camera.position.z < 0 ? -1 : 1, placed: [number, number, number][] = [];
@@ -676,6 +679,7 @@ function hint() {
 }
 
 function refresh() {
+  notesChanged = true;
   cam.tally.emissiveIntensity = deck.recording ? 5 : 0;
   cam.powerLamp.emissiveIntensity = deck.power === "off" ? 0 : 3;
   const note = $<HTMLButtonElement>("#hint");
@@ -714,14 +718,27 @@ if (BLEED.top) {
   }, { passive: false });
 }
 
+const scale = new RenderScale();
+function sizeFilm() {
+  const ratio = renderer.getPixelRatio();
+  const density = Math.min(ratio, Math.max(1, ratio * scale.value));
+  film.setSize(innerWidth, innerHeight + BLEED.top + BLEED.bottom, innerHeight, density);
+}
+
 function resize() {
   turnBleed();
   const w = innerWidth, h = innerHeight, all = h + BLEED.top + BLEED.bottom;
   camera.aspect = w / h;
   if (BLEED.top) camera.setViewOffset(w, h, 0, -BLEED.top, w, all);
   camera.updateProjectionMatrix();
-  renderer.setSize(w, all);
-  film.setSize(w, all, h);
+  // Keep the full 2x image on phones and ordinary windows. Bound the cost on tablets and large displays.
+  const pixelBudget = mobile ? 1_700_000 : 4_200_000;
+  const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(pixelBudget / (w * all)));
+  renderer.setDrawingBufferSize(w, all, ratio);
+  renderer.domElement.style.width = `${w}px`;
+  renderer.domElement.style.height = `${all}px`;
+  refreshScene = true;
+  sizeFilm();
   css.setSize(w, h);
   if (BLEED.top) {
     stage.style.height = `${all}px`;
@@ -752,21 +769,28 @@ const facingLens = () => {
 };
 /** The lens stays focused on the camcorder, or on its panel while watching. */
 const sharpAt = new THREE.Vector3();
-function focusDistance() {
+function focusDistance(dt: number) {
   const from = facingLens() > 0.3 ? cam.lensGlass.mesh : view === "screen" ? cam.anchors.screen : view === "door" ? cam.anchors.eject : cam.anchors.rec;
   from.getWorldPosition(sharpAt).applyMatrix4(camera.matrixWorldInverse);
-  focusSpring += (-sharpAt.z - focusSpring) * 0.14;
+  focusSpring += (-sharpAt.z - focusSpring) * (1 - Math.exp(-9 * dt));
   return focusSpring;
 }
 let focusSpring = 50;
 
 const timer = new THREE.Timer();
 let warm = false;
-let ticks = 0;
+// The sun is fixed. Only a moving caster changes its shadow, never a change of viewpoint.
+// The two little spools turn inside their housing without changing its silhouette.
+const movedParts = trackMotion([cam.group, cam.zoomRing, ...cam.interactive, ...cassettes.map(c => c.node)]);
+const movedCamera = trackMotion([camera]);
+let lastFrame = -Infinity, lastFeed = -Infinity, lastFov = 0;
 function tick(now: number) {
   timer.update(now);
-  const dt = Math.min(timer.getDelta(), 0.1);
-  ticks++;
+  const elapsed = timer.getDelta();
+  const dt = Math.min(elapsed, 0.1);
+  // Sample animation callbacks before the idle limit. Reallocating the 3D buffers invalidates AO only.
+  const rescaled = renderer.getPixelRatio() > 1 && scale.sample(elapsed);
+  if (rescaled) sizeFilm();
 
   // LCD: a stiff friction hinge that follows the hand and clicks at both ends.
   const before = lcdAngle;
@@ -810,7 +834,6 @@ function tick(now: number) {
   glass.window.uniforms.time.value = (now / 1000) % 1000;
   cam.screen.visible = !video;
 
-  sun.render(renderer);
   if (orbit.enabled) {
     stepBack();
     orbit.update();
@@ -821,9 +844,21 @@ function tick(now: number) {
   }
   else shown = 0;
   aim(dt);
+  camera.updateMatrixWorld();
   scene.updateMatrixWorld();
+  const partsChanged = movedParts();
+  const viewChanged = movedCamera() || Math.abs(camera.fov - lastFov) > 0.0001;
+  const moving = partsChanged || viewChanged || !orbit.enabled || held || deck.doorBusy;
+  // Keep input, springs, sound and the video clock at their own rates. Only limit idle scenery.
+  const idleInterval = 1000 / (intro.open ? 12 : 30);
+  if (!refreshScene && !rescaled && !moving && now - lastFrame < idleInterval - 1) return;
+  const frameTime = Math.min((now - lastFrame) / 1000, 0.1);
+  lastFrame = now;
+  lastFov = camera.fov;
+  sun.render(renderer, now, refreshScene);
 
-  if (screen.picture === "camera" && deck.lcdOpen && ticks % 2 === 0) {
+  if (screen.picture === "camera" && deck.lcdOpen && now - lastFeed >= 1000 / 30 - 1) {
+    lastFeed = now;
     cam.lens.getWorldPosition(lensCamera.position);
     lensCamera.rotation.set(cam.group.rotation.x + 0.03, cam.group.rotation.y, 0);
     lensCamera.updateProjectionMatrix();
@@ -831,7 +866,7 @@ function tick(now: number) {
     renderer.render(scene, lensCamera);
     renderer.setRenderTarget(null);
   }
-  // The reflection only changes when the panel comes to rest somewhere new.
+  // Capture the room after the panel settles or a surface finishes loading.
   if (lcdAngle === lcdGoal && lcdAngle !== reflected && lcdAngle > 0.3) {
     reflected = lcdAngle;
     glass.capture(renderer, scene, cam.anchors.screen.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0, 0, 1).transformDirection(cam.anchors.screen.matrixWorld), [cam.group, sun.dust]);
@@ -840,18 +875,25 @@ function tick(now: number) {
   const front = facingLens() > 0;
   if (front && !lensSeen) cam.lensGlass.capture(renderer, scene, [cam.group, sun.dust]);
   lensSeen = front;
-  spill.color.lerp(video ? player.tone : screen.tone, 0.08);
-  spill.intensity += ((deck.lcdOpen && (video || screen.picture !== "off") ? 5 : 0) - spill.intensity) * 0.1;
-  const focus = focusDistance();
-  sun.update(now / 1000, focus, renderer.domElement.height);
-  film.render(scene, camera, now / 1000, focus, sun);
+  spill.color.lerp(video ? player.tone : screen.tone, 1 - Math.exp(-5 * frameTime));
+  spill.intensity += ((deck.lcdOpen && (video || screen.picture !== "off") ? 5 : 0) - spill.intensity) * (1 - Math.exp(-6.3 * frameTime));
+  const focus = focusDistance(frameTime);
+  sun.update(now / 1000, focus, film.height);
+  // Cube captures hide the camera. Only refresh shadow depth after it is back in the scene.
+  sun.light.shadow.needsUpdate = refreshScene || partsChanged;
+  const poseChanged = refreshScene || partsChanged || viewChanged;
+  film.render(scene, camera, now / 1000, focus, sun, rescaled || poseChanged || (view !== "screen" && deck.reelSpeed !== 0));
+  refreshScene = false;
   // The player also has to be in the page while it loads, behind the opaque canvas.
-  if (deck.power === "vtr") {
+  if (deck.power === "vtr" && (poseChanged || notesChanged)) {
     cam.anchors.screen.getWorldPosition(player.object.position);
     cam.anchors.screen.getWorldQuaternion(player.object.quaternion);
     renderPlayer();
   }
-  placeCallouts();
+  if (poseChanged || notesChanged) {
+    placeCallouts();
+    notesChanged = false;
+  }
 }
 
 resize();
@@ -860,5 +902,5 @@ look("home", 0.01);
 refresh();
 renderer.setAnimationLoop(tick);
 document.body.classList.add("ready");
-if (newcomer()) handOut();
+if (intro.open) handOut(); // never reopen a sheet dismissed while loading
 if (import.meta.env.DEV) Object.assign(window, { unseen: { deck, player, cam, camera, swingLcd, turnDial, look, gsap, changeTape, renderer } });

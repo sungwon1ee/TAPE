@@ -1,4 +1,9 @@
-:root { --notch: env(safe-area-inset-left, 0px); color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
+@import "@fontsource/anton/latin-400.css";
+@import "@fontsource/special-elite/latin-400.css";
+@import "@fontsource/caveat/latin-400.css";
+@import "@fontsource/black-han-sans";
+
+:root { --grain: none; --notch: env(safe-area-inset-left, 0px); color-scheme: light; --ink: #161514; --paper: #f7f4ea; --yellow: #e8e01c; --bold: "Black Han Sans", "Apple SD Gothic Neo", sans-serif; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #b9b2a4; color: var(--ink); }
 #stage, #stage > *, #lines, #callouts { position: fixed; inset: 0; }
@@ -50,6 +55,12 @@ body:not([data-view="home"]) #callouts button { pointer-events: none; }
 #intro { margin: auto; border: 0; outline: 0; width: min(380px, 100vw - 44px); max-height: calc(100dvh - 32px); overflow: auto; padding: 0; color: var(--ink); background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; font: 500 15.5px/1.65 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; clip-path: polygon(0 0.5%, 58% 0, 100% 0.7%, 99.4% 99.4%, 40% 100%, 0.6% 99.2%); }
 #intro[open] { animation: laid 0.4s ease-out backwards; }
 #intro::backdrop { background: #1a0f0880; }
+/* Light enough to paint with just the HTML and CSS. The actual camera replaces the ink. */
+body:not(.ready)::before, .art:not(.printed)::after {
+  content: "TAPE"; position: absolute; inset: 0; display: grid; place-items: center;
+  font: 400 clamp(54px, 17vw, 96px)/1 Anton, Impact, sans-serif; letter-spacing: -.035em;
+  color: var(--yellow); background: #6f6e6b; pointer-events: none;
+}
 .art { position: relative; }
 #flyer-page { display: block; width: 100%; background: #6f6e6b; }
 #flyer-cut { position: absolute; left: 8%; bottom: -13%; width: 84%; rotate: -3deg; filter: drop-shadow(0 2px 3px #0007); }

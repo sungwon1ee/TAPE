@@ -4,6 +4,7 @@ import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.j
 import { FONTS, print } from "./art";
 import { boxUV, cylinderUV, finishes, screw, turned } from "./finish";
 import { LensGlass, APERTURE } from "./lens";
+import { repeatPart } from "./rendering";
 import { Spring } from "./spring";
 
 /** One unit is one centimetre. The lens points to -Z, the operator stands at +Z. */
@@ -38,7 +39,7 @@ export class Camcorder {
   readonly tally: THREE.MeshStandardMaterial;
   readonly powerLamp: THREE.MeshStandardMaterial;
   readonly reels: THREE.Object3D[] = [];
-  private zoomRing!: THREE.Object3D;
+  readonly zoomRing = new THREE.Group();
   private m = finishes();
 
   static readonly SCREEN_W = 6.4;
@@ -74,7 +75,8 @@ export class Camcorder {
   }
 
   private box(w: number, h: number, d: number, r: number, mat: THREE.Material, x = 0, y = 0, z = 0, parent: THREE.Object3D = this.group) {
-    const g = boxUV(new RoundedBoxGeometry(w, h, d, 5, Math.min(r, w / 2.01, h / 2.01, d / 2.01)));
+    const segments = r <= 0.05 ? 2 : 5;
+    const g = boxUV(new RoundedBoxGeometry(w, h, d, segments, Math.min(r, w / 2.01, h / 2.01, d / 2.01)));
     const mesh = new THREE.Mesh(g, mat);
     mesh.position.set(x, y, z);
     parent.add(mesh);
@@ -104,7 +106,7 @@ export class Camcorder {
   }
 
   private cyl(r1: number, r2: number, h: number, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = this.group, axis: "x" | "y" | "z" = "z") {
-    const mesh = new THREE.Mesh(cylinderUV(new THREE.CylinderGeometry(r1, r2, h, 96), r1, h), mat);
+    const mesh = new THREE.Mesh(cylinderUV(new THREE.CylinderGeometry(r1, r2, h, r1 < 0.1 ? 20 : 96), r1, h), mat);
     if (axis === "z") mesh.rotation.x = Math.PI / 2;
     if (axis === "x") mesh.rotation.z = Math.PI / 2;
     mesh.position.set(x, y, z);
@@ -193,7 +195,11 @@ export class Camcorder {
       ["MODEL UN-8  DC 7.2V  4.1W", "SERIAL No. 0028026", "REC RESPONSIBLY. FORGET FREELY."].forEach((t, i) => x.fillText(t, 0.1, 0.3 + i * 0.4));
     }, [L - 0.06, -1.9, 2.1], "left");
     // Speaker.
-    for (let a = 0; a < 5; a++) for (let b = 0; b < 9; b++) this.cyl(0.08, 0.08, 0.04, this.m.cavity, L - 0.05, 0.7 - a * 0.28, 0.2 + b * 0.28 + (a % 2) * 0.14, this.group, "x");
+    repeatPart(this.cyl(0.08, 0.08, 0.04, this.m.cavity, L - 0.05, 0, 0, this.group, "x"), 45, (hole, i) => {
+      const row = Math.floor(i / 9);
+      hole.position.y = 0.7 - row * 0.28;
+      hole.position.z = 0.2 + (i % 9) * 0.28 + (row % 2) * 0.14;
+    });
     this.screw(-2.96, -2.3, 5.4, "x");
     this.screw(-2.96, 2.15, 5.4, "x");
     this.anchors.body = this.anchor(0, 3, -4);
@@ -210,16 +216,15 @@ export class Camcorder {
     const x = 0.1, y = 0.1;
     this.cyl(2.55, 2.65, 1.2, this.m.dark, x, y, -6.9);
     this.lathe([[2.35, 7.2], [2.35, 9.5]], this.m.dark, x, y);
-    const ring = new THREE.Group();
+    const ring = this.zoomRing;
     ring.position.set(x, y, -8.3);
     this.cyl(2.46, 2.46, 1.0, this.m.rubber, 0, 0, 0, ring);
-    for (let i = 0; i < 60; i++) {
+    repeatPart(this.box(0.1, 0.12, 0.95, 0.03, this.m.rubber, 0, 0, 0, ring), 60, (rib, i) => {
       const a = (i / 60) * Math.PI * 2;
-      const rib = this.box(0.1, 0.12, 0.95, 0.03, this.m.rubber, Math.cos(a) * 2.48, Math.sin(a) * 2.48, 0, ring);
+      rib.position.set(Math.cos(a) * 2.48, Math.sin(a) * 2.48, 0);
       rib.rotation.z = a;
-    }
+    });
     this.group.add(ring);
-    this.zoomRing = ring;
     // Filter ring: a bright turned edge, then black threads cut down to the name plate.
     this.lathe([[2.3, 9.44], [2.39, 9.44], [2.39, 9.72], [2.34, 9.78], [2.25, 9.78], [2.22, 9.75]], this.m.alloy, x, y);
     const threads: [number, number][] = [[2.22, 9.75]];
@@ -249,7 +254,7 @@ export class Camcorder {
     lamp.position.set(-2.2, 2.35, -5.85);
     this.group.add(lamp);
     this.box(3.6, 0.9, 2.6, 0.35, this.m.dark, 0.1, 3.4, -4.1);
-    for (let i = 0; i < 9; i++) this.box(3.0, 0.05, 0.1, 0.02, this.m.cavity, 0.1, 3.86, -5.0 + i * 0.22);
+    repeatPart(this.box(3.0, 0.05, 0.1, 0.02, this.m.cavity, 0.1, 3.86), 9, (bar, i) => { bar.position.z = -5 + i * 0.22; });
     this.label(1.6, 0.4, (c) => { c.fillStyle = "#d9d5c8"; c.font = `.24px ${FONTS.type}`; c.fillText("STEREO", 0.8, 0.2); }, [0.1, 3.87, -2.95], "top");
   }
 
@@ -277,14 +282,14 @@ export class Camcorder {
     // Battery with its release catch.
     const z = 6.5;
     this.box(2.4, 4.5, 1.1, 0.28, this.m.dark, -1.6, -0.75, z + 0.5);
-    for (let i = 0; i < 6; i++) this.box(1.9, 0.06, 0.05, 0.02, this.m.cavity, -1.6, -2.0 - i * 0.14, z + 1.06);
+    repeatPart(this.box(1.9, 0.06, 0.05, 0.02, this.m.cavity, -1.6, 0, z + 1.06), 6, (bar, i) => { bar.position.y = -2 - i * 0.14; });
     this.label(2.3, 1.7, (c) => {
       c.fillStyle = "#d9d5c8"; c.textAlign = "left"; c.font = `.36px ${FONTS.display}`; c.fillText("BATTERY PACK", 0.1, 0.35);
       c.font = `.19px ${FONTS.type}`; c.fillText("NP-28 Ni-Cd 7.2V", 0.1, 0.78); c.fillText("1500mAh", 0.1, 1.05);
       c.strokeStyle = "#d9d5c8"; c.lineWidth = 0.025; c.strokeRect(0.1, 1.28, 1.2, 0.26); c.fillStyle = "#7fbf6a"; c.fillRect(0.13, 1.31, 0.8, 0.2);
     }, [-1.6, 0.35, z + 1.07], "back");
     this.box(1.1, 0.34, 0.3, 0.07, this.m.sheet, -1.6, 1.78, z + 0.1);
-    for (let i = -3; i <= 3; i++) this.box(0.035, 0.22, 0.03, 0.012, this.m.cavity, -1.6 + i * 0.1, 1.78, z + 0.243);
+    repeatPart(this.box(0.035, 0.22, 0.03, 0.012, this.m.cavity, 0, 1.78, z + 0.243), 7, (bar, i) => { bar.position.x = -1.6 + (i - 3) * 0.1; });
 
     // Power dial around the START/STOP button, as on real thumb controls.
     const cx = 1.5, cy = -0.55;
@@ -294,11 +299,11 @@ export class Camcorder {
     const ring = new THREE.Mesh(turned([[1.2, -0.19], [1.2, 0.15], [1.185, 0.185], [1.15, 0.2], [1.08, 0.2], [1.066, 0.19], [1.056, 0.172], [1.045, 0.168], [0.84, 0.168], [0.826, 0.163], [0.81, 0.13], [0.8, 0.12], [0.745, 0.12], [0.735, 0.11], [0.735, -0.19]].map(([r, d]) => new THREE.Vector2(r, d))), this.m.alloy);
     ring.rotation.x = Math.PI / 2;
     this.dial.add(ring);
-    for (let i = 0; i < 44; i++) {
+    repeatPart(this.box(0.08, 0.1, 0.3, 0.03, this.m.alloy, 0, 0, 0, this.dial), 44, (rib, i) => {
       const a = (i / 44) * Math.PI * 2;
-      const rib = this.box(0.08, 0.1, 0.3, 0.03, this.m.alloy, Math.cos(a) * 1.23, Math.sin(a) * 1.23, 0, this.dial);
+      rib.position.set(Math.cos(a) * 1.23, Math.sin(a) * 1.23, 0);
       rib.rotation.z = a;
-    }
+    });
     this.box(0.12, 0.34, 0.06, 0.02, this.m.red, 0, 0.98, 0.2, this.dial);
     this.group.add(this.dial);
     this.press("dial", this.dial, [0, 0, -0.03]);
@@ -341,7 +346,7 @@ export class Camcorder {
     const rocker = new THREE.Group();
     rocker.position.set(1.55, y + 0.22, 3.44);
     this.box(1.2, 0.36, 2.3, 0.17, this.m.silver, 0, 0, 0, rocker);
-    for (let i = -2; i <= 2; i++) this.box(0.8, 0.07, 0.09, 0.03, this.m.dark, 0, 0.18, i * 0.17, rocker);
+    repeatPart(this.box(0.8, 0.07, 0.09, 0.03, this.m.dark, 0, 0.18, 0, rocker), 5, (bar, i) => { bar.position.z = (i - 2) * 0.17; });
     this.label(0.5, 0.5, (c) => { c.fillStyle = "#151515"; c.font = `.42px ${FONTS.display}`; c.fillText("T", 0.25, 0.27); }, [0, 0.185, -0.78], "top", rocker);
     this.label(0.5, 0.5, (c) => { c.fillStyle = "#151515"; c.font = `.42px ${FONTS.display}`; c.fillText("W", 0.25, 0.27); }, [0, 0.185, 0.78], "top", rocker);
     this.group.add(rocker);
@@ -365,10 +370,10 @@ export class Camcorder {
       const reel = new THREE.Group();
       this.cyl(0.8, 0.8, 0.04, new THREE.MeshStandardMaterial({ color: "#5a4030", roughness: 0.5 }), 0, 0, 0, reel, "x");
       this.cyl(0.36, 0.36, 0.06, new THREE.MeshStandardMaterial({ color: "#d9d4c6", roughness: 0.6 }), 0.01, 0, 0, reel, "x");
-      for (let i = 0; i < 6; i++) {
-        const tooth = this.box(0.08, 0.1, 0.14, 0.02, this.m.cavity, 0.03, Math.cos(i * 1.047) * 0.22, Math.sin(i * 1.047) * 0.22, reel);
+      repeatPart(this.box(0.08, 0.1, 0.14, 0.02, this.m.cavity, 0, 0, 0, reel), 6, (tooth, i) => {
+        tooth.position.set(0.03, Math.cos(i * 1.047) * 0.22, Math.sin(i * 1.047) * 0.22);
         tooth.rotation.x = -i * 1.047;
-      }
+      });
       reel.position.set(0.71, 4.3, z);
       this.door.add(reel);
       this.reels.push(reel);

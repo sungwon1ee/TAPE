@@ -4,7 +4,7 @@ import * as THREE from "three";
 type Ctx = CanvasRenderingContext2D;
 
 export const FONTS = {
-  display: '"Anton","Black Han Sans","Dela Gothic One",sans-serif',
+  display: '"Anton",sans-serif',
   type: '"Special Elite",monospace',
   /** Ballpoint on the tape labels. */
   pen: '"Caveat",cursive',
@@ -14,7 +14,7 @@ export const INK = "#161514", PAPER = "#f3eee2";
 export async function loadFonts() {
   const samples: [string, string][] = [
     ["Anton", "TAPE"], ["Special Elite", "Tape"],
-    ["Caveat", "0123456789"], ["Black Han Sans", "화면 테이프"],
+    ["Caveat", "0123456789"],
   ];
   await Promise.allSettled(samples.map(([f, t]) => document.fonts.load(`40px "${f}"`, t)));
 }
