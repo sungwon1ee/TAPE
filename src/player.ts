@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CSS3DObject } from "three/examples/jsm/renderers/CSS3DRenderer.js";
+import { mobile } from "./rendering";
 
 /** The LCD is 640 x 480; the footage reaches a little past it, so no edge can peek in while the view moves. */
 /** Old clips differ wildly in loudness and YouTube does not say by how much, so there is a ceiling. */
@@ -15,8 +16,11 @@ probe.volume = 0.5;
 const W = 680, H = 510;
 /** Room above and below the footage where YouTube puts its title and logo. */
 const MARGIN = 130;
-/** The player is laid out this many times larger and shown smaller, which shrinks YouTube's own buttons with it. */
-const SHRINK = 3;
+/**
+ * The player is laid out this many times larger and shown smaller, which shrinks YouTube's own buttons with it.
+ * Not on phones: at three pixels to the point that takes so much memory that Safari kills the page as a clip starts.
+ */
+const SHRINK = mobile ? 1 : 3;
 
 /** `clip` sets how tall the player must be, `spread` how much wider than its footage a boxed-in clip is. */
 type Shape = { clip: number; footage: number; spread: number; tone?: [number, number, number] };
@@ -138,7 +142,7 @@ export class Player {
    */
   private fit() {
     if (!this.yt || !this.size) return;
-    const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notch")) || 0, k = SHRINK;
+    const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notch")) || 0, k = notch ? Math.max(2, SHRINK) : SHRINK;
     this.yt.setSize(Math.round(this.size[0] * k), Math.round(this.size[1] * k));
     const style = this.yt.getIframe().style;
     style.scale = `${1 / k}`;
