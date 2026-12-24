@@ -22,11 +22,18 @@ import { Glass } from "./glass";
 import { bareWalls, ROOM, surface } from "./room";
 import { mobile, RenderScale, trackMotion } from "./rendering";
 import { roomScene, Sun } from "./sun";
+import { daylight } from "./window";
 import { BodyReflections } from "./reflections";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const stage = $("#stage");
 const { degToRad, clamp } = THREE.MathUtils;
+
+/** Moves the loading bar to `from`. Until the next call it creeps on towards `to`. In index.html, where it runs before the engine is here. */
+declare const wound: (from: number, to: number) => void;
+/** Lets the page draw, and the bar move, between two long stretches of work. */
+const breathe = () => new Promise((r) => setTimeout(r));
+wound(0.3, 0.4);
 
 // Only the lettering painted into the 3D textures needs fonts before drawing.
 const fonts = loadFonts();
@@ -37,6 +44,7 @@ stage.append(css.domElement);
 // Film already multisamples the 3D scene. The canvas only receives a full-screen quad.
 const renderer = new THREE.WebGLRenderer({ alpha: true, depth: false });
 softShadows(renderer);
+renderer.debug.checkShaderErrors = import.meta.env.DEV; // asking makes the page wait for every shader
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.domElement.setAttribute("aria-label", "3D 캠코더. 버튼을 눌러 조작하세요.");
 stage.append(renderer.domElement);
@@ -50,7 +58,7 @@ scene.background = new THREE.Color("#e2d4b4");
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(roomScene(), 0.02).texture;
 pmrem.dispose();
-scene.environmentIntensity = 1.45;
+scene.environmentIntensity = 1.28;
 const cssScene = new THREE.Scene();
 const FOV = 28;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 520);
@@ -71,10 +79,17 @@ renderer.domElement.addEventListener("webglcontextrestored", roomChanged);
 const sweep = surface("wall", 124, 220, [2.4, 4.3], roomChanged);
 sweep.material.color.set("#eef0f2").multiplyScalar(1.5);
 sweep.position.set(2, 60, -30.2);
-const desk = surface("oak", 180, 180, [4.6, 4.6], roomChanged);
-let posterUp = () => {};
+// The grain runs along the desk, from left to right. Pointing at the viewer it is squashed by perspective into swirls.
+const desk = surface("oak", 180, 180, [6.4, 6.4], roomChanged, Math.PI / 2);
+let posterUp = () => {}, roomBuilt = () => {};
 const hung = new Promise<void>((done) => { posterUp = done; });
-const wall = poster((print) => { dim(print); lightRoom(print); roomChanged(); posterUp(); });
+const built = new Promise<void>((done) => { roomBuilt = done; });
+const wall = poster(async (print) => {
+  dim(print);
+  lightRoom(print);
+  await built; // its shaders depend on every lamp in the room
+  await film.prepare(scene, camera, print);
+}, () => { roomChanged(); posterUp(); });
 lacquer(desk);
 desk.rotation.x = -Math.PI / 2;
 desk.position.set(0, FLOOR, 40);
@@ -86,12 +101,14 @@ sweep.renderOrder = desk.renderOrder = plain.renderOrder = 1;
 
 // Late sun through a window, and the blue-grey daylight that fills its shadows.
 const sun = new Sun();
-scene.add(sun.light, sun.light.target, sun.dust, new THREE.HemisphereLight("#dde2ea", "#e0d3ba", 0.8));
+scene.add(sun.light, sun.light.target, sun.dust, new THREE.HemisphereLight("#dde2ea", "#e0d3ba", 0.65));
 
 // ---------------------------------------------------------------- machine
 const screen = new Screen();
 await fonts;
 const cam = new Camcorder(screen.material);
+wound(0.45, 0.5);
+await breathe();
 scene.add(cam.group);
 const glass = new Glass(Camcorder.SCREEN_W, Camcorder.SCREEN_H, Camcorder.PANE, sun.light, sun.cookie, screen.osd, screen.blank);
 cam.hole.frustumCulled = false;
@@ -102,8 +119,8 @@ cam.anchors.screen.add(glass.border);
 glass.border.position.set(-Camcorder.PANE.x, -Camcorder.PANE.y, 0.005);
 // The picture lights the rim, the keys and whatever stands near the panel.
 const spill = new THREE.PointLight("#ffffff", 0, 16, 2);
-spill.position.set(0, 0, 1.6);
-cam.anchors.screen.add(spill);
+// It follows the panel in tick(), because a part of the camcorder would go out whenever the room is photographed without it.
+scene.add(spill);
 const player = new Player();
 cssScene.add(player.object);
 player.object.scale.setScalar(Camcorder.SCREEN_W / 640);
@@ -129,18 +146,28 @@ deck.insert(TAPES[0]);
 // Compile the off-screen materials together, including the LCD and the hidden sides of the tapes.
 // The poster can finish independently even if the thumbnail server is slow.
 const bodyReflections = new BodyReflections(cassettes.map(c => c.node), sun.light);
-const hiddenInRoom = [cam.group, sun.dust];
+const hiddenInRoom = [cam.group, sun.dust, spill];
 lightRoom(cam.group, "camera");
 lightRoom(desk, "desk");
 ground(desk, cassettes.map(c => c.node));
 lightRoom(scene);
-loadCamera(cam).then(() => {
+const pictures = new Promise<void>((done) => { THREE.DefaultLoadingManager.onLoad = done; });
+Promise.all([pictures, hung]).then(() => loadCamera(cam)).then(() => {
   const seen = document.body.classList.contains("ready");
   refreshScene = true;
   gsap.to(partShare, { value: 1, duration: seen ? 1.2 : 0, onUpdate: () => { refreshScene = true; } });
 }).catch((error) => console.warn("Using room light only", error));
-await film.prepare(scene, camera);
 scene.add(wall);
+roomBuilt();
+wound(0.5, 0.65);
+await Promise.all([film.prepare(scene, camera), film.prepare(scene, camera, daylight(1)), film.preparePasses(), sun.prepare(renderer), hung]);
+{
+  const all = new THREE.PerspectiveCamera(60, 1, 1, 520);
+  all.position.set(0, 20, 86);
+  all.updateMatrixWorld();
+  scene.updateMatrixWorld();
+  await film.warm(scene, all, sun.light, (share) => wound(0.65 + share * 0.3, 0.65 + share * 0.3));
+}
 
 // ---------------------------------------------------------------- viewpoints
 type View = "home" | "screen" | "door";
@@ -839,13 +866,13 @@ let warm = false;
 // The two little spools turn inside their housing without changing its silhouette.
 const movedParts = trackMotion([cam.group, cam.zoomRing, ...cam.interactive, ...cassettes.map(c => c.node)]);
 const movedCamera = trackMotion([camera]);
-let lastFrame = -Infinity, lastFeed = -Infinity, lastFov = 0;
+let drawn = 0, lastFrame = -Infinity, lastFeed = -Infinity, lastFov = 0;
 function tick(now: number) {
   timer.update(now);
   const elapsed = timer.getDelta();
   const dt = Math.min(elapsed, 0.1);
-  // Sample animation callbacks before the idle limit. Reallocating the 3D buffers invalidates AO only.
-  const rescaled = renderer.getPixelRatio() > 1 && scale.sample(elapsed);
+  // Reallocating the 3D buffers invalidates AO only.
+  const rescaled = renderer.getPixelRatio() > 1 && scale.sample(elapsed, drawn);
   if (rescaled) sizeFilm();
 
   // LCD: a stiff friction hinge that follows the hand and clicks at both ends.
@@ -906,12 +933,15 @@ function tick(now: number) {
   aim(dt);
   camera.updateMatrixWorld();
   scene.updateMatrixWorld();
+  cam.anchors.screen.localToWorld(spill.position.set(0, 0, 1.6));
+  spill.updateMatrixWorld();
   const partsChanged = movedParts();
   const viewChanged = movedCamera() || Math.abs(camera.fov - lastFov) > 0.0001;
   const moving = partsChanged || viewChanged || !orbit.enabled || held || deck.doorBusy;
   // Keep input, springs, sound and the video clock at their own rates. Only limit idle scenery.
   const idleInterval = 1000 / (intro.open ? 12 : 30);
-  if (!refreshScene && !rescaled && !moving && now - lastFrame < idleInterval - 1) return;
+  if (!refreshScene && !rescaled && !moving && now - lastFrame < idleInterval - 1) { drawn = 0; return; }
+  drawn++;
   const frameTime = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
   lastFov = camera.fov;
@@ -963,9 +993,10 @@ renderPlayer(); // attaches the player's element before YouTube needs it
 look("home", 0.01);
 refresh();
 renderer.setAnimationLoop(tick);
-// Take the sheet away only once the room behind it is drawn with its own poster up. The poster never keeps anyone waiting long.
-await hung;
+// Take the sheet away only once the room behind it is really drawn.
 for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+await film.drawn();
+wound(1, 1);
 document.body.classList.add("ready");
 setTimeout(() => $("#loading").remove(), 1000);
 if (import.meta.env.DEV) Object.assign(window, { unseen: { deck, player, cam, camera, swingLcd, turnDial, look, gsap, changeTape, renderer } });

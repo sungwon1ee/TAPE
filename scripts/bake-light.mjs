@@ -26,7 +26,7 @@ function sunlight(x, y, z, nx, ny, nz) {
   const cos = -(a * aim[0] + b * aim[1] + c * aim[2]) * inv / length;
   const t = Math.min(1, Math.max(0, (cos - outer) / (inner - outer)));
   const transmission = .47 + .47 * Math.max(0, (cos - .97) / .03);
-  return 6.4 * facing * inv * transmission * t * t * (3 - 2 * t);
+  return 8.4 * facing * inv * transmission * t * t * (3 - 2 * t);
 }
 
 // Only the desk map includes the footprint of the fixed chassis. Leave the

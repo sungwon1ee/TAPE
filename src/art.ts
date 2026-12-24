@@ -23,11 +23,12 @@ let seed = 7;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const jitter = (n: number) => (rand() - 0.5) * 2 * n;
 
-export function canvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
+/** `read`: its pixels will be read back, which is slow from a canvas kept on the graphics chip. */
+export function canvas(w: number, h: number, read = false): [HTMLCanvasElement, Ctx] {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  return [c, c.getContext("2d")!];
+  return [c, c.getContext("2d", { willReadFrequently: read })!];
 }
 
 export function toTexture(c: HTMLCanvasElement) {

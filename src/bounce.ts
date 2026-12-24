@@ -56,10 +56,9 @@ const volumeShader = /* glsl */ `
 const partAtlas = { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) };
 partAtlas.value.needsUpdate = true;
 export const partShare = { value: 0 };
-const pending = fetch(cameraData, { priority: "low" });
-pending.catch(() => {}); // reported by loadCamera
+/** Two megabytes, so call it once nothing the first picture needs is still on its way. */
 export async function loadCamera(cam: Camcorder) {
-  const res = await pending;
+  const res = await fetch(cameraData, { priority: "low" });
   if (!res.ok || !res.body) throw Error("Missing camera bake");
   const bytes = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   const [version, w, h, count] = new Uint32Array(bytes, 0, 4);
@@ -105,7 +104,7 @@ const cameraFill = /* glsl */ `
   float facing = max(dot(reflected, normalize(vec3(.48,.35,.80))), 0.);
   float spread = material.roughness * material.roughness;
   float card = smoothstep(.90 - .55 * spread, 1., facing);
-  radiance += .72 * vec3(.82,.91,1.) * card * (1. - .65 * spread) * (1. - .7 * metalnessFactor);
+  radiance += .72 * vec3(.90,.93,.96) * card * (1. - .65 * spread) * (1. - .7 * metalnessFactor);
 `;
 
 /** The separate flyer studio has no sun. Shared materials are installed once. */

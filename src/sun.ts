@@ -11,7 +11,7 @@ const SIZE = mobile ? 1024 : 1536;
  * same picture decides where the air glows and which dust catches the light.
  */
 export class Sun {
-  readonly light = new THREE.SpotLight("#fff0dc", 6.4, 0, 0.42, 0.25, 0);
+  readonly light = new THREE.SpotLight("#fff0dc", 8.4, 0, 0.42, 0.25, 0);
   readonly dust: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private map = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   private leaves = new THREE.ShaderMaterial({
@@ -205,6 +205,14 @@ export class Sun {
     renderer.setRenderTarget(this.map);
     renderer.render(this.quad, this.quadCamera);
     renderer.setRenderTarget(null);
+  }
+
+  /** Starts on the shader of the leaves along with everybody else's. */
+  prepare(renderer: THREE.WebGLRenderer) {
+    renderer.setRenderTarget(this.map);
+    const ready = renderer.compileAsync(this.quad, this.quadCamera);
+    renderer.setRenderTarget(null);
+    return ready;
   }
 
   update(time: number, focus: number, height: number) {

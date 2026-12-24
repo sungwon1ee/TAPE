@@ -284,7 +284,11 @@ export function age<M extends THREE.MeshStandardMaterial>(m: M, { edge = "#77736
               diffuseColor.rgb *= 1. - .18*(1.-cutIn);
             #else
               float relief = .95 - .4*polish;
-              float satin = clamp(.72*roughnessFactor - .14*polish + .24*cutIn + .055*(fine-.5), .32, .78);
+              // Where hands hold it the plastic has gone smooth, elsewhere it is still as moulded, and a
+              // film of dust has settled into the rest. One even sheen all over is what gives a render away.
+              float held = smoothstep(.30,.72,ageNoise(vPart*vec3(.42,.55,.42)+11.)*.68+ageNoise(vPart*1.5+4.)*.32);
+              float satin = clamp(.80*roughnessFactor - .14*polish + .24*cutIn + .055*(fine-.5) - .24*held, .30, .84);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21,.19,.165), .055*(1.-held)*(.6+.8*fine)*(1.-cutIn));
             #endif
             roughnessFactor = satin;
             normal = normalize(mix(nonPerturbedNormal, normal, relief));
@@ -406,7 +410,10 @@ export function screw(turn: number) {
 }
 
 // ---------------------------------------------------------------- the desk
-/** Oiled oak under thin, tired varnish: open pores along the grain, and a sheen that dulls where hands and cups have been. */
+/** Width of one strip of veneer in cm, and how much of the scan's light and dark figure is kept. */
+const STRIP = 13, FIGURE = 0.5;
+
+/** Oiled oak under thin, tired varnish: open pores along the grain, and a sheen that dulls where hands have been. */
 export function lacquer(desk: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
   const { map, normalMap, roughnessMap } = desk.material;
   const m = new THREE.MeshPhysicalMaterial({ map, normalMap, roughnessMap, color: "#c4beb2", clearcoat: 0.08, clearcoatRoughness: 0.6 });
@@ -420,25 +427,42 @@ export function lacquer(desk: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandar
         varying vec2 vDesk; uniform sampler2D scuffs, life; float used;
         float dHash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
         float dNoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-          return mix(mix(dHash(i),dHash(i+vec2(1,0)),f.x),mix(dHash(i+vec2(0,1)),dHash(i+vec2(1,1)),f.x),f.y); }`)
-      .replace("#include <map_fragment>", /* glsl */ `#include <map_fragment>
+          return mix(mix(dHash(i),dHash(i+vec2(1,0)),f.x),mix(dHash(i+vec2(0,1)),dHash(i+vec2(1,1)),f.x),f.y); }
+        // The top is veneered in strips, each cut from another part of the scan, so its figure never
+        // repeats across the desk. The gradients are taken before the cut, or every joint would shimmer.
+        vec2 strip;
+        vec4 veneer(sampler2D t, vec2 uv){ return textureGrad(t,uv+strip,dFdx(uv),dFdy(uv)); }`)
+      .replace("#include <map_fragment>", /* glsl */ `
+        {
+          float row=vDesk.y/${STRIP.toFixed(1)}, n=floor(row), px=fwidth(row);
+          strip=vec2(dHash(vec2(n,3.)),dHash(vec2(n,17.)));
+          // Scans of veneer are lit to show off the figure. Under old varnish it sinks back into the wood.
+          vec3 wood=veneer(map,vMapUv).rgb, around=textureLod(map,vMapUv+strip,6.).rgb;
+          wood=around+(wood-around)*${FIGURE.toFixed(2)};
+          wood=mix(vec3(dot(wood,vec3(.2126,.7152,.0722))),wood,.86);
+          // No two strips take the stain alike, and the joints hold a little dirt.
+          wood*=.95+.1*dHash(vec2(n,29.));
+          float joint=min(fract(row),1.-fract(row)), wide=max(px,.0018);
+          wood*=1.-.42*(.0018/wide)*(1.-smoothstep(0.,wide,joint));
+          diffuseColor.rgb*=wood;
+        }
         {
           // Pores: short dark dashes along the grain, fading out before they get finer than a pixel.
           float px=length(fwidth(vDesk)), near=1.-smoothstep(.006,.03,px);
           if(near>0.){
-            float pore=smoothstep(.70,.86,dNoise(vDesk*vec2(64.,3.4)))*.6+smoothstep(.66,.9,dNoise(vDesk*vec2(110.,7.)+9.))*.45;
+            float pore=smoothstep(.70,.86,dNoise(vDesk*vec2(3.4,64.)))*.6+smoothstep(.66,.9,dNoise(vDesk*vec2(7.,110.)+9.))*.45;
             diffuseColor.rgb*=1.-pore*.42*near;
           }
           // Boards age unevenly over a hand's breadth.
-          diffuseColor.rgb*=.86+.26*dNoise(vDesk*vec2(.13,.03)+3.);
+          diffuseColor.rgb*=.86+.26*dNoise(vDesk*vec2(.03,.13)+3.);
           used=texture2D(scuffs,vDesk*.045).g;
-          // Years on a desk: scratches down to the pale wood, darker handled spots, the ring of a glass.
+          // Years on a desk: scratches down to the pale wood, darker handled spots.
           vec2 had=texture2D(life,vDesk*.037+.21).rg;
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.29,.16),had.r*.18);
           diffuseColor.rgb*=1.-had.g*.14;
-          vec2 q=vDesk-vec2(-12.5,30.5); float ring=length(q)+.12*dNoise(q*1.7), a=atan(q.y,q.x);
-          diffuseColor.rgb*=1.-.11*smoothstep(.22,.05,abs(ring-3.4))*smoothstep(.15,.6,dNoise(vec2(a*1.6+4.,2.)))-.03*smoothstep(3.4,3.,ring);
         }`)
+      .replace("#include <roughnessmap_fragment>", THREE.ShaderChunk.roughnessmap_fragment.replace("texture2D(", "veneer("))
+      .replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replaceAll("texture2D(", "veneer("))
       .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=clamp(material.clearcoatRoughness*mix(.55,1.5,used),.05,1.);");
   };
   desk.material.dispose();

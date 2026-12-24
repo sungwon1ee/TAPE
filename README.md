@@ -15,6 +15,17 @@ A 3D Hi8 camcorder whose LCD plays forgotten YouTube home videos. `npm install`,
   `E` eject, `1`-`5` tapes, Esc full view.
 - Over the YouTube player go only the glass and the camcorder's own characters (`src/osd.ts`); tape noise appears between clips. YouTube's API policies forbid overlays on the player, so expect to drop these if the site has to pass a review.
 
+## Loading and speed on phones
+
+- The bar on the loading sheet and the introduction is `wound()` in `index.html`: guessed from the clock while the engine
+  downloads, then told by `src/main.ts` how far it is.
+- A phone spends most of the first visit compiling shaders. They are all started at once (`Film.prepare`, `preparePasses`)
+  and then drawn a few at a time (`Film.warm`), so the page never freezes. A new material or pass that appears later
+  has to go through `film.prepare` too. Keep the number of lamps constant: hiding one, or a parent of one, recompiles
+  every material in the room. `Surroundings.capture` turns lamps down instead.
+- On phones the blur off the plane of focus is gathered at half size (`HALVE`, `GATHER`, `MIX` in `src/film.ts`).
+  `RenderScale` in `src/rendering.ts` lowers the resolution of a phone that cannot keep up, and puts it back if that was not the reason.
+
 ## Camera finish
 
 `src/reflections.ts` blends a local room capture into the specular
@@ -31,7 +42,7 @@ fades as it is lifted.
 
 `src/bounce.ts` adds light traced ahead of time to the live sun. The room's part
 is small and ships inside the script. The camera's is 2 MB, so the first picture
-does not wait for it: it loads at low priority and fades in. If it is missing or
+does not wait for it: it loads once the room's pictures and the poster are there, and fades in. If it is missing or
 does not match the model, the console says so and the room's light stays.
 
 Run `npm run bake` to regenerate both lighting assets, or `npm run bake:camera`

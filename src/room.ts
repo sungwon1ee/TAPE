@@ -39,7 +39,7 @@ const scans = {
 
 /** Use each scan's average colour until the image arrives. Keeping all three maps
  * present also lets the renderer compile the final shader before the download ends. */
-export function surface(kind: keyof typeof scans, w: number, h: number, repeat: [number, number], changed: () => void) {
+export function surface(kind: keyof typeof scans, w: number, h: number, repeat: [number, number], changed: () => void, turn = 0) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial());
   mesh.receiveShadow = true;
   const loader = new THREE.TextureLoader();
@@ -51,6 +51,7 @@ export function surface(kind: keyof typeof scans, w: number, h: number, repeat: 
     loader.load(scans[kind][key], (texture) => {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.repeat.set(...repeat);
+      texture.rotation = turn;
       texture.anisotropy = 16;
       texture.colorSpace = pixel.colorSpace;
       // The desk swaps its initial material for lacquer while the images load.

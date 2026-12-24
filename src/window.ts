@@ -39,7 +39,11 @@ function windowTexture() {
   return map;
 }
 
-/** A cube photograph of the room from one point, leaving out whatever is in `hide`. */
+/**
+ * A cube photograph of the room from one point, leaving out whatever is in `hide`.
+ * Lamps are turned down instead of hidden: one lamp fewer, and every material in
+ * the room has to be compiled again, which held a phone up for seconds.
+ */
 export class Surroundings {
   private target: THREE.WebGLCubeRenderTarget;
   private eye: THREE.CubeCamera;
@@ -50,8 +54,8 @@ export class Surroundings {
   get texture() { return this.target.texture; }
 
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, hide: THREE.Object3D[]) {
-    const shown = hide.map((o) => o.visible), auto = renderer.shadowMap.autoUpdate;
-    hide.forEach((o) => (o.visible = false));
+    const shown = hide.map((o) => (o instanceof THREE.Light ? o.intensity : o.visible)), auto = renderer.shadowMap.autoUpdate;
+    hide.forEach((o) => { if (o instanceof THREE.Light) o.intensity = 0; else o.visible = false; });
     renderer.shadowMap.autoUpdate = false; // last frame's shadows will do for all six sides
     scene.add(this.window);
     this.window.updateMatrixWorld();
@@ -60,6 +64,6 @@ export class Surroundings {
     this.eye.update(renderer, scene);
     scene.remove(this.window);
     renderer.shadowMap.autoUpdate = auto;
-    hide.forEach((o, i) => (o.visible = shown[i]));
+    hide.forEach((o, i) => { if (o instanceof THREE.Light) o.intensity = shown[i] as number; else o.visible = shown[i] as boolean; });
   }
 }

@@ -3,7 +3,8 @@ import { canvas, grain, PAPER, reliefTexture, toner, toTexture } from "./art";
 import { sheet } from "./collage";
 import { mobile } from "./rendering";
 
-const YELLOW = "#e8e01c";
+/** Offset ink on cheap paper, a few summers old. Purer than this and it glows like a screen. */
+const YELLOW = "#d9cb42";
 /** The poster in cm: where it hangs, and how many canvas pixels print one cm. */
 const W = 62, H = 25.6, LEFT = -23.4, BOTTOM = -3.55, PX = mobile ? 48 : 64;
 const WALL = -30.1;
@@ -108,7 +109,7 @@ export function develop(x: CanvasRenderingContext2D, light: number, contrast: nu
 
 /** Enlarges a small photograph until only toner is left of it. */
 export function photocopy(img: HTMLImageElement, crop: number[], width: number, height: number) {
-  const w = Math.round(width / 2), h = Math.round(height / 2), [c, x] = canvas(w, h);
+  const w = Math.round(width / 2), h = Math.round(height / 2), [c, x] = canvas(w, h, true);
   x.imageSmoothingQuality = "high";
   x.drawImage(img, crop[0], crop[1], crop[2], crop[3], 0, 0, w, h);
   const d = x.getImageData(0, 0, w, h), p = d.data, grey = new Float32Array(w * h);
@@ -167,6 +168,28 @@ function crumple(w: number, h: number, cols: number, rows: number, amount: numbe
   return t;
 }
 
+/** Ink never lies evenly: the roller starves in places, and the sheet has yellowed and faded in patches. */
+function uneven(x: CanvasRenderingContext2D, w: number, h: number) {
+  const cloud = (n: number, low: number[], high: number[], mode: GlobalCompositeOperation) => {
+    const [s, k] = canvas(n, Math.max(2, Math.round((n * h) / w))), img = k.createImageData(s.width, s.height);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const t = rand();
+      for (let c = 0; c < 3; c++) img.data[i + c] = low[c] + (high[c] - low[c]) * t;
+      img.data[i + 3] = 255;
+    }
+    k.putImageData(img, 0, 0);
+    x.save();
+    x.globalCompositeOperation = mode;
+    x.imageSmoothingQuality = "high";
+    x.drawImage(s, 0, 0, w, h);
+    x.restore();
+  };
+  cloud(7, [236, 230, 219], [255, 255, 255], "multiply");
+  cloud(38, [242, 239, 233], [255, 255, 255], "multiply");
+  cloud(420, [246, 245, 243], [255, 255, 255], "multiply");
+  cloud(16, [0, 0, 0], [20, 19, 24], "screen");
+}
+
 /** Ink cracks and flakes where the paper was folded. */
 export function cracks(x: CanvasRenderingContext2D, w: number, h: number, cols: number, rows: number) {
   x.fillStyle = "#e9e5da";
@@ -192,10 +215,12 @@ const FRAMES = [
   ["me1mDncrXQc", "hqdefault"], ["jPEaSiOp4OY", "maxresdefault"], ["4XYeZvk7S7w", "maxresdefault"], ["fplrBxQLAHg", "sddefault"],
 ];
 
-/** The poster, printed again if frames turn up after the room has opened. `hang` sees every print. */
-export function poster(hang: (print: THREE.Group) => void) {
+/** The poster, printed again if frames turn up after the room has opened. `hang` gets every print ready, and only then it goes up. */
+export function poster(hang: (print: THREE.Group) => Promise<unknown>, up: () => void) {
   const wall = new THREE.Group();
-  const put = (images: (HTMLImageElement | null)[]) => {
+  const put = async (images: (HTMLImageElement | null)[]) => {
+    const print = paste(images);
+    await hang(print);
     for (const old of [...wall.children]) {
       wall.remove(old);
       old.traverse((o) => {
@@ -205,16 +230,15 @@ export function poster(hang: (print: THREE.Group) => void) {
         o.material.dispose();
       });
     }
-    const print = paste(images);
-    hang(print);
     wall.add(print);
+    up();
   };
   // Return the mount immediately. Print the title even if some photos are slow or unavailable.
   void Promise.all(FRAMES.map(([id, size]) => still(id, size, 1200))).then(async (first) => {
-    put(first);
+    await put(first);
     if (!first.includes(null)) return;
     const all = await Promise.all(FRAMES.map(([id, size]) => frame(id, size)));
-    if (all.some((img, i) => img && !first[i])) put(all);
+    if (all.some((img, i) => img && !first[i])) await put(all);
   });
   return wall;
 }
@@ -237,6 +261,7 @@ function paste([grass, toddler, daisy, sunset, blossom, balloons, ride, shiba]: 
   x.fillStyle = YELLOW;
   x.fillRect(0, foot, w, h - foot);
 
+  uneven(x, w, h);
   cracks(x, w, h, 4, 2);
   grain(x, w, h, 0.2);
   const face = new THREE.MeshStandardMaterial({ map: toTexture(c), roughness: 0.62, bumpMap: crumple(2048, 846, 4, 2, 1), bumpScale: 5 });
@@ -261,7 +286,7 @@ function paste([grass, toddler, daisy, sunset, blossom, balloons, ride, shiba]: 
     const xs = line.map((q) => q[0]), ys = line.map((q) => q[1]), pad = 6;
     const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, iw = Math.max(...xs) + pad - x0, ih = Math.max(...ys) + pad - y0;
     const cm = tall / ih, K = 72 * cm, s = img.width / 640, edge = 0.13 * 72;
-    const [d, y] = canvas(Math.round(iw * K), Math.round(ih * K));
+    const [d, y] = canvas(Math.round(iw * K), Math.round(ih * K), true);
     y.fillStyle = PAPER;
     y.fillRect(0, 0, d.width, d.height);
     y.imageSmoothingQuality = "high";
@@ -285,7 +310,7 @@ function paste([grass, toddler, daisy, sunset, blossom, balloons, ride, shiba]: 
   // Ordinary prints, glossy and a little bowed, held up with masking tape.
   const print = (img: HTMLImageElement | null, crop: number[], cx: number, cy: number, pw: number, ph: number, rot: number, z: number) => {
     if (!img) return;
-    const [d, y] = canvas(pw * 110, ph * 110), b = 0.32 * 110;
+    const [d, y] = canvas(pw * 110, ph * 110, true), b = 0.32 * 110;
     y.fillStyle = "#f4f1e8";
     y.fillRect(0, 0, d.width, d.height);
     y.imageSmoothingQuality = "high";

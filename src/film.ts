@@ -18,10 +18,13 @@ export class Film {
   private glowA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private glowB = this.glowA.clone();
   private sharp = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private soft = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private small = this.soft.clone();
   private beam = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RedFormat, type: THREE.HalfFloatType, depthBuffer: false });
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private quadScene = new THREE.Scene().add(this.quad);
   private quadCamera = new THREE.Camera();
+  private passes: THREE.ShaderMaterial[] = [];
   private still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   private occlusion = this.pass({ depth: this.scene.depthTexture, size: new THREE.Vector2(), inverse: new THREE.Matrix4(), scale: 1,
@@ -41,7 +44,9 @@ export class Film {
       lit*=facing*smoothstep(.5,.365,length(s.xy-.5))*textureLod(cookie,s.xy,5.).g;
       return 2./(2.+sunPower*lit);
     }
-    vec3 at(vec2 uv){ vec4 p=inverse*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return p.xyz/p.w; }
+    // The inverse of a projection is mostly zeros. Writing out the rest saves a phone a good part of this pass.
+    vec3 at(vec2 uv){ vec3 q=vec3(uv,texture2D(depth,uv).r)*2.-1.;
+      return vec3(q.xy*vec2(inverse[0].x,inverse[1].y)+inverse[3].xy,inverse[3].z)/(inverse[2].w*q.z+inverse[3].w); }
     void main(){
       vec3 p=at(vUv); vec2 px=1./size;
       if(-p.z>=85.){ gl_FragColor=vec4(1.); return; }
@@ -91,32 +96,72 @@ export class Film {
       gl_FragColor=vec4(vec3(sum*stepLen/62.),1.);
     }`);
 
-  // Everything off the plane of focus spreads into a disc the size of its blur.
-  private focus = this.pass({ map: this.scene.texture, depth: this.scene.depthTexture, px: new THREE.Vector2(), inverse: new THREE.Matrix4(), distance: 50, strength: 1 }, `
-    uniform sampler2D map, depth; uniform vec2 px; uniform mat4 inverse; uniform float distance, strength;
+  /**
+   * Everything off the plane of focus spreads into a disc the size of its blur.
+   * This was the dearest pass on a phone. There the picture is halved first, with its
+   * distance in alpha (`half`), the neighbours are gathered from that (`near`), and `focus`
+   * only mixes them in, so whatever is sharp keeps every pixel.
+   */
+  private lens = { map: this.scene.texture, depth: this.scene.depthTexture, px: new THREE.Vector2(), inverse: new THREE.Matrix4(), distance: 50, strength: 1 };
+  private blurred = (part: "HALVE" | "GATHER" | "MIX" | "WHOLE") => this.pass({ ...this.lens, small: this.small.texture, soft: this.soft.texture, softSize: new THREE.Vector2() }, `
+    #define ${part}
+    uniform sampler2D map, depth, small, soft; uniform vec2 px, softSize; uniform mat4 inverse; uniform float distance, strength;
     float z(vec2 uv){
       float d=texture2D(depth,uv).r*2.-1.;
       return -inverse[3].z/(inverse[2].w*d+inverse[3].w);
     }
     float disc(float d){ return clamp(max(0.,abs(d-distance)/d-.09)*strength,0.,strength*.62); }
     void main(){
-      vec4 mid=texture2D(map,vUv);
-      // The LCD is composited over real video. It never takes part in the blur.
-      if(mid.a<.995){ gl_FragColor=mid; return; }
-      float d=z(vUv), own=disc(d); vec4 c=mid; float w=1.;
+      #ifdef GATHER
+        vec4 mid=texture2D(small,vUv); float d=mid.a; mid.a=1.;
+      #else
+        vec4 mid=texture2D(map,vUv); float d=z(vUv);
+        #ifdef HALVE
+          gl_FragColor=vec4(mid.rgb/max(mid.a,.5),d); return;
+        #endif
+        // The LCD is composited over real video. It never takes part in the blur.
+        if(mid.a<.995){ gl_FragColor=mid; return; }
+      #endif
+      #ifdef MIX
+        // The four nearest gathered pixels, less of those that lie at another depth, or outlines would fray.
+        vec2 at=vUv*softSize-.5, f=fract(at), corner=(floor(at)+.5)/softSize; vec4 sum=vec4(0.); float all=1e-5;
+        for(int i=0;i<4;i++){
+          vec2 o=vec2(i&1,i>>1), uv=corner+o/softSize, side=mix(1.-f,f,o);
+          float k=(side.x*side.y+.001)/(.004+abs(z(uv)-d)/d);
+          sum+=texture2D(soft,uv)*k; all+=k;
+        }
+        sum/=all;
+        gl_FragColor=vec4(mix(mid.rgb,sum.rgb/max(sum.a,.001),sum.a),mid.a);
+        return;
+      #endif
+      float own=disc(d); vec4 c=mid; float w=1.;
       float spin=6.2831*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
       float reach=max(own,strength*.3);
       vec2 dir=vec2(cos(spin),sin(spin));
       for(int i=0;i<${FOCUS_SAMPLES};i++){
         float r=sqrt((float(i)+.5)/${FOCUS_SAMPLES}.)*reach;
-        vec2 uv=vUv+dir*r*px; float sd=z(uv), sr=disc(sd);
+        vec2 uv=vUv+dir*r*px;
+        #ifdef GATHER
+          vec4 s=texture2D(small,uv); float sd=s.a; s.a=1.;
+        #else
+          vec4 s=texture2D(map,uv); float sd=z(uv);
+        #endif
+        float sr=disc(sd);
         dir=mat2(-.737369,.675490,-.675490,-.737369)*dir; // golden angle
         // Things behind may not smear over sharper things in front of them.
         float k=smoothstep(r-1.,r+1.,sd>d?min(sr,own):sr);
-        vec4 s=texture2D(map,uv); c+=s*k; w+=k;
+        c+=s*k; w+=k;
       }
-      c/=w; gl_FragColor=vec4(c.rgb/max(c.a,.001)*mid.a,mid.a);
+      #ifdef GATHER
+        // The neighbours alone, weighted by their share of the finished pixel.
+        c-=mid; float share=1.-1./w; gl_FragColor=vec4(c.rgb/max(c.a,.001)*share,share);
+      #else
+        c/=w; gl_FragColor=vec4(c.rgb/max(c.a,.001)*mid.a,mid.a);
+      #endif
     }`);
+  private half = mobile ? this.blurred("HALVE") : null;
+  private near = mobile ? this.blurred("GATHER") : null;
+  private focus = this.blurred(mobile ? "MIX" : "WHOLE");
 
   private bright = this.pass({ map: this.scene.texture }, `
     uniform sampler2D map;
@@ -163,19 +208,81 @@ export class Film {
     this.quad.frustumCulled = false;
   }
 
-  prepare(scene: THREE.Scene, camera: THREE.Camera) {
+  /** Compiles for `room` without holding up the page: all of it, or only a `part` that is about to join it. */
+  prepare(room: THREE.Scene, camera: THREE.Camera, part: THREE.Object3D = room) {
     // Match the linear target used by render(), not the canvas's tone-mapped output.
     this.renderer.setRenderTarget(this.glowA);
-    const ready = this.renderer.compileAsync(scene, camera);
+    const ready = this.renderer.compileAsync(part, camera, room);
     this.renderer.setRenderTarget(null);
     return ready;
   }
 
+  /** The same for the passes over the finished picture. */
+  preparePasses() {
+    return Promise.all(this.passes.map((material) => {
+      this.quad.material = material;
+      this.renderer.setRenderTarget(material === this.print ? null : this.glowA);
+      const ready = this.renderer.compileAsync(this.quadScene, this.quadCamera);
+      this.renderer.setRenderTarget(null);
+      return ready;
+    }));
+  }
+
+  /**
+   * A driver only finishes a shader when something is drawn with it. All of them in
+   * the first frame would freeze the page, so draw a few kinds of material at a
+   * time into a single pixel and let the page breathe in between.
+   */
+  async warm(room: THREE.Scene, camera: THREE.Camera, sun: THREE.SpotLight, step: (share: number) => void) {
+    const kinds = new Map<unknown, THREE.Material[]>();
+    room.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (!m?.visible) return;
+      const { currentProgram } = this.renderer.properties.get(m) as { currentProgram?: unknown };
+      const kind = kinds.get(currentProgram) ?? [];
+      if (!kind.includes(m)) kinds.set(currentProgram, [...kind, m]);
+    });
+    const all = [...kinds.values()].flat();
+    const show = (kind: THREE.Material[]) => {
+      // Back to normal before anybody else gets to see the room.
+      for (const m of all) m.visible = kind.includes(m);
+      this.renderer.setRenderTarget(this.scene);
+      this.renderer.render(room, camera);
+      this.renderer.setRenderTarget(null);
+      for (const m of all) m.visible = true;
+    };
+    const targets = new Map([[this.occlusion, this.shade], [this.air, this.beam], [this.focus, this.sharp], [this.print, null]]);
+    const steps = [
+      () => { sun.shadow.needsUpdate = true; show(all.filter((m) => m.colorWrite && !m.transparent).slice(0, 1)); },
+      ...[...kinds.values()].map((kind) => () => show(kind)),
+      ...this.passes.map((pass) => () => this.draw(pass, targets.has(pass) ? targets.get(pass)! : this.glowA)),
+    ];
+    for (const [i, draw] of steps.entries()) {
+      draw();
+      if (i % 4 < 3 && i < steps.length - 1) continue;
+      await this.drawn();
+      step((i + 1) / steps.length);
+    }
+  }
+
+  /** Resolves when the graphics chip has worked through everything it was given, without blocking for it. */
+  async drawn() {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    const until = performance.now() + 3000;
+    do await new Promise((r) => setTimeout(r, 4));
+    while (gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.UNSIGNALED && performance.now() < until);
+    gl.deleteSync(sync);
+  }
+
   private pass(values: Record<string, unknown>, main: string) {
-    return new THREE.ShaderMaterial({
+    const material = new THREE.ShaderMaterial({
       uniforms: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }])),
       vertexShader, fragmentShader: `varying vec2 vUv;\n${main}`, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
+    this.passes.push(material);
+    return material;
   }
 
   get height() { return this.scene.height; }
@@ -186,8 +293,13 @@ export class Film {
     this.scene.setSize(w, h);
     this.sharp.setSize(w, h);
     this.beam.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
-    this.focus.uniforms.px.value.set(1 / w, 1 / h);
-    this.focus.uniforms.strength.value = view * ratio * 0.0075;
+    for (const t of [this.small, this.soft]) t.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
+    for (const pass of [this.half, this.near, this.focus]) {
+      if (!pass) continue;
+      pass.uniforms.px.value.set(1 / w, 1 / h);
+      pass.uniforms.softSize.value.set(this.soft.width, this.soft.height);
+      pass.uniforms.strength.value = view * ratio * 0.0075;
+    }
     this.shade.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     for (const t of [this.glowA, this.glowB]) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     this.occlusion.uniforms.size.value.set(this.shade.width, this.shade.height);
@@ -225,8 +337,15 @@ export class Film {
     a.cookie.value = sun.cookie;
     a.time.value = this.still ? 0 : time % 1000;
     this.draw(this.air, this.beam);
-    this.focus.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
-    this.focus.uniforms.distance.value = distance;
+    for (const pass of [this.half, this.near, this.focus]) {
+      if (!pass) continue;
+      pass.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
+      pass.uniforms.distance.value = distance;
+    }
+    if (this.half && this.near) {
+      this.draw(this.half, this.small);
+      this.draw(this.near, this.soft);
+    }
     this.draw(this.focus, this.sharp);
     this.draw(this.bright, this.glowA);
     const u = this.blur.uniforms;

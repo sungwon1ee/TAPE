@@ -8,8 +8,10 @@
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="preload" as="image" href="/src/loading/cassette.webp" />
     <link rel="preconnect" href="https://i.ytimg.com" crossorigin />
-    <link rel="preload" as="image" href="/src/materials/oak-mobile-color.webp" media="(pointer: coarse)" crossorigin />
-    <link rel="preload" as="image" href="/src/materials/oak-color.webp" media="not (pointer: coarse)" crossorigin />
+    <!-- The lettering on the models, which cannot be built without it. -->
+    <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/special-elite/files/special-elite-latin-400-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/caveat/files/caveat-latin-400-normal.woff2" crossorigin />
   </head>
   <body>
     <div id="stage"></div>
@@ -18,19 +20,20 @@
     <a id="slip" target="_blank" rel="noopener" hidden><span class="snip"><span class="cutting"></span></span></a>
     <button id="about"><span class="snip"><span class="cutting"><span class="word">이게 뭐예요?</span></span></span></button>
     <!-- The poster off the wall, held up in front of the room until it is ready. The art comes from scripts/loading-art.ts. -->
-    <div id="loading" role="status" aria-label="테이프를 감고 있어요">
+    <div id="loading" role="status" aria-label="불러오는 중">
       <div class="page">
         <svg viewBox="0 0 1030 349" aria-hidden="true"><path fill-rule="evenodd" d="M3 50.5L2.6 42.3L3.9 38.3L6.4 35.4L8.1 34.3L12.5 33.1L102.5 22L187.5 13.6L237.5 9.6L242.1 9.9L244.1 10.5L247.6 12.7L250.3 16.3L252.3 21.1L256.2 41.9L258.9 59.9L261.4 87.1L260.8 96.1L259.5 100.9L257.6 105L255.1 108.2L252.1 110.5L248.5 112.1L244.3 112.8L239.7 112.6L234.5 111.7L212.8 106.4L206.9 105.6L198.1 105.9L195.7 106.8L194 108.5L192.9 110.8L192.4 113.8L192.2 139.6L190.4 163.6L182.2 223.8L179.1 247.8L177.6 265.8L176.9 283.8L176.9 308.5L175.5 313.8L172.8 317.8L168.8 320.5L163.5 321.9L113.5 328.2L63.5 335.4L58.1 335.5L55.8 334.9L52.2 332.5L49.9 328.4L48.9 322.6L49.7 306.7L51.8 288.2L57.1 257.4L71.3 195.9L76.2 171.3L79.9 146.7L81.4 124.9L80.6 122.4L79.2 120.7L77.2 119.9L73 120.1L62.7 123L34.2 136.2L29.5 137.5L25.4 137.7L21.9 137L18.9 135.2L16.4 132.5L14.5 128.8L13 124.2L11.9 118.5L8.9 87.3L4.1 56.6ZM310.4 65.3L313.7 53.8L317.4 43.5L321.6 34.3L326.5 26.2L332.2 19.4L338.7 13.7L346.1 9.1L354.5 5.8L363.8 3.6L374.1 2.6L428.1 0.9L438.5 1.3L448.2 2.9L457.1 5.7L461.2 7.8L465.2 9.8L472.5 15.1L478.9 21.5L481.6 25.4L484.3 29.2L488.6 38.1L491.7 48.2L492.7 53.8L494.9 77.2L495.5 100.9L494.8 166.2L495.4 184L496.9 201.9L499.2 219.7L502.6 237.5L508.7 261.3L517.3 288.4L518 294.1L517.7 296.4L515.8 300L514.1 301.2L512 302.1L506.4 302.8L422.7 303.7L417.7 303.3L413.4 301.6L409.8 298.7L408.3 296.8L405 289.1L398.3 262.2L393.8 237.8L392.1 233L389.5 229.5L386 227.2L379 226.1L374.1 226.9L370.1 228.8L367.1 232L365.2 236.3L364.3 241.7L363.8 258.1L364.7 296.2L363.4 300.5L362.4 302.2L359.3 304.8L357.4 305.7L352.5 306.5L265.8 312.2L260.6 311.2L258.4 310.1L255.2 306.7L254 304.5L252.8 298.7L252.6 295.3L254 264.9L256.8 240.7L261.4 216.4L266 198.3L271.5 180.1L299.6 101.5L308.8 71.3ZM386.5 88.5L387.8 83.6L389.8 79.7L392.6 76.9L396.3 75.1L403 74.5L406.8 75.5L409.5 77.6L411 80.8L411.5 85.1L410.4 93.5L401.5 145.3L400.2 150.2L398.1 154.1L395.2 156.9L391.5 158.6L384.3 159.4L380.1 159L377 157.5L375.1 154.9L374.4 151.1L374.9 146.2L385.5 94.3ZM541.7 15.3L543.5 7.6L545.8 4L549 1.6L553 0.4L619.4 1.6L686.3 4.4L701.8 6.4L713.3 8.8L724.6 11.9L739.4 17.1L753.8 23.6L760.5 27.5L766.4 32L771.3 37.1L775.3 42.8L778.4 49.2L779.6 52.7L781.9 63.7L782.2 71.9L781.7 80.7L773.3 130.3L770 162.4L766.6 178.4L764.1 185.1L761 191.2L757.2 196.4L752.6 200.9L747.4 204.6L741.3 207.6L734.5 209.8L711.5 215.7L701.5 217.4L688 218.2L671.7 217.5L667.6 219.1L666.2 221.4L665.9 224.7L666.7 229L685.7 294L686.2 297.1L685.8 302L684.9 304L682.1 306.6L680.1 307.4L674.9 307.8L616.2 304.9L562.4 303.3L556.9 302.5L554.4 301.5L552.3 300.2L548.6 296.5L545.8 291.4L543.9 284.9L531.1 225L526.3 195L524.1 165L524.4 141.1L526.4 117.1L529.7 93.2L538.7 39.2L541.1 21.3ZM654.5 85.5L657.2 77.8L659.9 74.2L663.4 71.9L667.6 70.9L674.4 71.7L677.5 73.7L679.4 76.9L680 83.8L675.6 108L672.5 129.3L671.4 134.8L669.5 138.9L666.7 141.8L665 142.8L660.9 143.8L654.1 143L650.7 141L648.5 137.8L647.4 133.5L647.5 128L653.5 90.8ZM786.1 29.9L787.9 23.3L789.2 20.6L792.2 16.4L796.1 13.7L798.4 13L803.5 12.7L881.7 20.1L959.9 29.2L1005.9 35.4L1010.7 36.8L1013.9 39.6L1015.7 43.7L1016 46.3L1015.6 52.4L1007.5 85.3L1001.7 113.5L999.1 121L997.4 123.9L993.1 127.8L987.7 129.4L981 128.6L903.7 108.7L899.5 109.5L896.8 113L895.8 119.1L896 126.8L897.9 132L901.5 135.3L904.8 136.5L967.4 150L969.8 151.1L973.8 154.2L975.4 156.2L977.8 161.3L979.4 167.5L984.2 205.9L984.2 211.9L983.6 214.2L981.6 217.7L978.2 219.7L973.5 220L931.3 216.8L912.8 215.7L910.1 216.5L908.3 218.4L907.3 223.1L908.9 233L911.4 238.6L915 242L919.7 243.3L971 245.2L1004.3 247.1L1007.5 248L1013.1 251.3L1017.6 256.6L1021.1 263.7L1023.4 272.8L1027 296.7L1028.9 314.6L1029.9 332.5L1029.4 339.2L1027.8 344.1L1025 347.4L1021.1 348.9L1016.1 348.8L965.5 340L914.9 332.1L864.3 325.2L813.7 319.2L808.7 318L806.7 316.8L803.4 313.5L802.2 311.4L800.5 306.1L798.8 281L795.9 256.5L781.4 176.9L778.7 158.5L776.9 140.2L776 115.7L777 91.2L779.7 66.7L784.9 36Z"/></svg>
         <div id="tape" aria-hidden="true"><img src="/src/loading/cassette.webp" width="960" height="800" alt="" /><video muted loop playsinline disablepictureinpicture></video></div>
+        <p class="wait" aria-hidden="true"><span class="snip"><span class="cutting"><i></i><b>0%</b></span></span></p>
       </div>
     </div>
     <!-- Its two pictures come from scripts/flyer-art.ts. -->
     <dialog id="intro" autofocus aria-label="소개">
-      <div class="art" aria-hidden="true"><img id="flyer-page" src="/src/loading/flyer-page.webp" width="1000" height="620" alt="" /><img id="flyer-cut" src="/src/loading/flyer-cut.webp" width="1200" height="1000" alt="" /></div>
+      <div class="art" aria-hidden="true"><img id="flyer-page" loading="lazy" fetchpriority="high" src="/src/loading/flyer-page.webp" width="1000" height="620" alt="" /><img id="flyer-cut" loading="lazy" fetchpriority="high" src="/src/loading/flyer-cut.webp" width="1200" height="1000" alt="" /></div>
       <div class="words">
         <p class="lead">이 캠코더는 2008년부터 2012년까지, 조회수 100회가 안 되는 유튜브 영상을 찾아줍니다.</p>
         <p>알고리즘으로는 절대 찾을 수 없는 영상들로 기억 속의 세상을 둘러보세요.</p>
-        <form method="dialog"><button><span class="snip"><span class="cutting">구경하기</span></span></button></form>
+        <form method="dialog"><button><span class="snip"><span class="cutting">구경하기</span></span></button><p class="wait" aria-hidden="true"><i></i><b>0%</b></p></form>
       </div>
     </dialog>
     <script>
@@ -54,6 +57,27 @@
         requestAnimationFrame(settle);
         for (const when of ["load", "pageshow", "scroll"]) addEventListener(when, settle, { once: when !== "scroll" });
       }
+      // How far along the loading is: guessed from the clock while the engine downloads, then told by src/main.ts.
+      let wound;
+      {
+        const bars = [...document.querySelectorAll(".wait")];
+        let from = 0, to = 0.3, since = performance.now(), at = 0;
+        const show = () => {
+          at = Math.max(at, from + (to - from) * (1 - Math.exp((since - performance.now()) / 2500)));
+          for (const bar of bars) {
+            bar.style.setProperty("--wound", at.toFixed(3));
+            bar.querySelector("b").textContent = `${Math.round(at * 100)}%`;
+          }
+        };
+        const clock = setInterval(show, 200);
+        wound = (a, b) => {
+          [from, to, since] = [a, b, performance.now()];
+          show();
+          if (a === 1) clearInterval(clock);
+          if (a > 0.4) dispatchEvent(new Event("engine"));
+        };
+        show();
+      }
       // Let newcomers read the sheet while the 3D engine downloads, even in private browsing.
       {
         const sheet = document.getElementById("intro");
@@ -64,15 +88,20 @@
         const roll = () => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) film.play().catch(() => {}); };
         film.addEventListener("playing", () => tape.classList.add("rolling"));
         film.muted = true;
+        // Half a megabyte that only entertains, so it lets the engine and its lettering go first.
+        let engine = false, wanted = false;
         const load = () => {
+          wanted = true;
+          if (!engine || film.src || document.body.classList.contains("ready")) return;
           film.src = window.GestureEvent ? "loading/cassette.mp4" : "loading/cassette.webm"; // Safari sees through one, the rest through the other
           roll();
         };
+        addEventListener("engine", () => { engine = true; if (wanted) load(); });
         // Behind the introduction nobody would see the tape turn, so it only starts if the room is still not ready by the end of it.
         if (seen) load(); else sheet.showModal();
         sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
         sheet.addEventListener("close", () => {
-          if (!film.src && !document.body.classList.contains("ready")) load();
+          load();
           try { localStorage.setItem("tape-intro", "1"); } catch {}
         });
       }

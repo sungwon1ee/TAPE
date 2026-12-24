@@ -35,26 +35,38 @@ export function trackMotion(nodes: THREE.Object3D[]) {
   };
 }
 
-/** Adjust only the 3D buffers on a sustained slowdown. Ignore one-off shader stalls and background tabs. */
+const STEP = 0.125, LOWEST = 0.625;
+
+/**
+ * Finds the sharpest picture the device can move smoothly, one level down at a time.
+ * A display only shows whole frames, so a level can help without showing it yet. If the
+ * lowest is no faster than the first, it was never the pixels (a 30 Hz display, a battery
+ * saver, a busy page): full detail comes back and stays.
+ */
 export class RenderScale {
   value = 1;
-  private elapsed = 0;
-  private frames = 0;
+  private frames: number[] = [];
+  /** Milliseconds a frame took in full detail. */
+  private full = 0;
+  private settled = false;
 
-  sample(seconds: number) {
-    if (seconds <= 0 || seconds > 0.15) {
-      this.frames = this.elapsed = 0;
-      return false;
+  /** `drawn`: how many frames in a row were drawn before this one. At rest the scene skips some on purpose, which says nothing. */
+  sample(seconds: number, drawn: number) {
+    // Nor do one-off stalls and background tabs.
+    if (this.settled || drawn < 2 || seconds <= 0 || seconds > 0.15) return false;
+    this.frames.push(seconds * 1000);
+    if (this.frames.length < 40) return false;
+    const usual = this.frames.sort((a, b) => a - b).slice(0, 36), typical = usual.reduce((a, b) => a + b) / usual.length;
+    this.frames = [];
+    // About 50 frames a second. A picture that is only just late need not give anything up.
+    if (typical < 20) return false;
+    this.full ||= typical;
+    if (this.value > LOWEST) this.value -= STEP;
+    else {
+      this.settled = true;
+      if (typical < this.full * 0.93) return false;
+      this.value = 1;
     }
-    this.elapsed += seconds;
-    this.frames++;
-    if (this.elapsed < 2) return false;
-    const fps = this.frames / this.elapsed;
-    this.frames = this.elapsed = 0;
-    // Deliberately wide gap. A 30 Hz display or battery saver should keep full detail.
-    const previous = this.value;
-    if (fps < 26) this.value = Math.max(0.75, previous - 0.125);
-    if (fps > 52) this.value = Math.min(1, previous + 0.125);
-    return previous !== this.value;
+    return true;
   }
 }

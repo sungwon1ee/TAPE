@@ -88,14 +88,24 @@ html:has(body:not(.ready)), body:not(.ready) { background: #6f6e6b; }
 #loading #tape { width: min(104vw, 82vh, 660px); margin: calc(min(104vw, 82vh, 660px) * -0.19) 0 calc(min(104vw, 82vh, 660px) * -0.16) 3%; }
 .ready #loading { pointer-events: none; transform: translateY(-101%); visibility: hidden; transition: transform 0.95s cubic-bezier(0.7, 0, 0.25, 1), visibility 0s 0.95s; }
 
+/* How far the loading is: a stroke of the highlighter along a strip of paper, and the figure. */
+.wait { font: 700 16px/1 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; font-variant-numeric: tabular-nums; }
+.wait, .wait .cutting { display: flex; align-items: center; gap: 12px; }
+.wait i { position: relative; flex: 1; height: 14px; min-width: 60px; }
+.wait i::before, .wait i::after { content: ""; position: absolute; inset: 0; background: #1615141f; clip-path: polygon(0.5% 10%, 34% 3%, 70% 8%, 99.5% 0, 100% 50%, 99% 90%, 58% 95%, 22% 100%, 0 92%); }
+.wait i::after { background: var(--yellow); transform: scaleX(var(--wound, 0)); transform-origin: 0 50%; transition: transform 0.45s ease-out; }
+.wait b { min-width: 2.7em; text-align: right; }
+#loading .wait { z-index: 1; position: absolute; left: 50%; bottom: calc(var(--below) + max(9vh, 40px)); translate: -50% 0; }
+#loading .wait .cutting { width: min(270px, 72vw); padding: 17px 20px 18px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99.5% 95%, 38% 100%, 0.5% 94%); }
+
 /* The still holds the place until the film runs, or for good where films may not start by themselves. */
 #tape { position: relative; aspect-ratio: 960 / 800; }
 #tape > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 #tape video { visibility: hidden; }
 #tape.rolling video { visibility: visible; }
 #tape.rolling img { visibility: hidden; }
-/* The introduction has a picture of its own. */
-body:has(#intro[open]) #tape > * { visibility: hidden; }
+/* The introduction has a picture and a bar of its own. */
+body:has(#intro[open]) :is(#tape > *, #loading .wait) { visibility: hidden; }
 
 /* The sheet newcomers are handed: a photocopy, a cutting pasted over it and two sentences. */
 #intro { margin: auto; border: 0; outline: 0; width: min(380px, 100vw - 44px); max-height: calc(100dvh - 32px); overflow: hidden auto; padding: 0; color: var(--ink); background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; font: 500 15.5px/1.65 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; clip-path: polygon(0 0.5%, 58% 0, 100% 0.7%, 99.4% 99.4%, 40% 100%, 0.6% 99.2%); }
@@ -109,6 +119,9 @@ body:has(#intro[open]) #tape > * { visibility: hidden; }
 #intro .lead { font-size: 18px; font-weight: 700; line-height: 1.5; margin-bottom: 10px; }
 #intro button { border: 0; padding: 0; background: none; outline: 0; cursor: pointer; font: 18px/1 var(--bold); color: var(--ink); --raised: translateY(-2px) rotate(-1deg) scale(1.03); }
 #intro .cutting { background-color: var(--yellow); padding: 14px 24px 15px; clip-path: polygon(0 5%, 55% 0, 100% 6%, 99% 95%, 38% 100%, 1% 94%); }
+#intro form { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+#intro .wait { flex: 1; max-width: 190px; margin: 0; font-size: 14px; transition: opacity 0.3s; }
+.ready #intro .wait { opacity: 0; }
 #intro button:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
 #intro button:active .snip { transition-duration: 0.08s; }
 @media (hover: hover) { #intro button:hover:not(:active) .snip { transform: var(--raised); filter: drop-shadow(0 2px 2px #1a0f0833) drop-shadow(0 7px 7px #1a0f0840); } }
@@ -131,6 +144,8 @@ body:has(#intro[open]) #tape > * { visibility: hidden; }
 
 /* A phone on its side: the slips fit beside the panel instead of over its keys. */
 @media (max-height: 480px) and (orientation: landscape) {
+  #loading .wait { bottom: calc(var(--below) + 12px); }
+  #loading .wait .cutting { padding: 12px 18px 13px; }
   #slip { left: auto; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 24vw; font-size: 12px; }
   #slip .cutting { padding: 11px 14px 12px; }
   #slip .cutting span:first-child { font-size: 14px; }
