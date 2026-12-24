@@ -11,6 +11,8 @@ const TOUCH_FIRST = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(na
 const W = 680, H = 510;
 /** Room above and below the footage where YouTube puts its title and logo. */
 const MARGIN = 130;
+/** The player is laid out this many times larger and shown smaller, which shrinks YouTube's own buttons with it. */
+const SHRINK = 3;
 
 /** `clip` sets how tall the player must be, `spread` how much wider than its footage a boxed-in clip is. */
 type Shape = { clip: number; footage: number; spread: number; tone?: [number, number, number] };
@@ -73,6 +75,8 @@ export class Player {
   private guard = 0;
   /** Paused while YouTube's buttons were still up: the clip freezes once they are gone. */
   private freezeNext = false;
+  /** Asked to carry on from a standing picture, and not moving yet. */
+  private resuming = false;
   private size?: [number, number];
   private unmuted = -Infinity;
   /** Clips run without sound until the viewer touches the page. */
@@ -86,7 +90,7 @@ export class Player {
     });
     addEventListener("resize", () => this.fit());
     // A phone stops the clip when the page goes out of sight.
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && this.fresh) this.yt?.playVideo?.(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && (this.fresh || this.resuming)) this.yt?.playVideo?.(); });
     const box = document.createElement("div");
     box.className = "tube";
     box.append(document.createElement("div"));
@@ -125,12 +129,12 @@ export class Player {
 
   /**
    * On an iPhone on its side YouTube moves its picture over by the width of the notch and cuts off
-   * the other end. Laid out twice as large and shown at half the size, that costs half as much,
-   * which fits in what reaches past the LCD on both sides.
+   * the other end. Laid out larger and shown smaller, that costs so much less that it fits in what
+   * reaches past the LCD on both sides.
    */
   private fit() {
     if (!this.yt || !this.size) return;
-    const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notch")) || 0, k = notch ? 2 : 1;
+    const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notch")) || 0, k = SHRINK;
     this.yt.setSize(Math.round(this.size[0] * k), Math.round(this.size[1] * k));
     const style = this.yt.getIframe().style;
     style.scale = `${1 / k}`;
@@ -170,6 +174,11 @@ export class Player {
    */
   private started() {
     clearTimeout(this.watchdog);
+    if (this.resuming) {
+      this.resuming = false;
+      this.fadeIn(500);
+      return this.watchEnd();
+    }
     if (!this.fresh) return;
     this.fresh = false;
     this.yt!.setPlaybackRate(0.25);
@@ -181,17 +190,22 @@ export class Player {
       if (this.freezeNext) return this.freeze();
       this.fadeIn(2500);
       this.onPlaying();
-      this.guard = window.setInterval(() => {
-        // Leave just before the end, ahead of YouTube's wall of suggestions.
-        const left = this.yt!.getDuration() - this.yt!.getCurrentTime();
-        if (this.held === null && this.yt!.getDuration() > 0 && left < 0.35) { this.quit(); this.yt!.mute(); this.onEnded(); }
-      }, 100);
+      this.watchEnd();
     }, 4000);
+  }
+
+  /** Leaves just before the end, ahead of YouTube's wall of suggestions. */
+  private watchEnd() {
+    clearInterval(this.guard);
+    this.guard = window.setInterval(() => {
+      const left = this.yt!.getDuration() - this.yt!.getCurrentTime();
+      if (this.held === null && this.yt!.getDuration() > 0 && left < 0.35) { this.quit(); this.yt!.mute(); this.onEnded(); }
+    }, 100);
   }
 
   /** The browser, not the viewer, stopped the clip: carry on without sound rather than show a frozen frame. */
   private stopped() {
-    if (!this.clean || this.held !== null) return;
+    if (!this.clean || this.held !== null || this.resuming) return;
     if (!TOUCH_FIRST && performance.now() - this.unmuted > 1500) return;
     this.quit();
     this.silent = true;
@@ -221,6 +235,7 @@ export class Player {
     clearTimeout(this.settle);
     clearInterval(this.guard);
     this.freezeNext = false;
+    this.resuming = false;
     this.held = null;
     this.clean = false;
   }
@@ -238,17 +253,22 @@ export class Player {
     clearInterval(this.fade);
     clearInterval(this.guard);
     this.freezeNext = false;
+    this.resuming = false;
     this.held = this.yt!.getCurrentTime();
     this.yt!.mute();
     this.yt!.pauseVideo();
   }
 
-  /** YouTube's buttons come back with the motion, so the clip starts again out of sight. */
+  /**
+   * Carries on in plain sight from the frame it stood on. YouTube puts a pause sign in the middle
+   * for a few seconds, but hiding that behind snow looked as if the clip was loading all over again.
+   */
   resume() {
     if (!this.yt) return;
     if (this.freezeNext) { this.freezeNext = false; return; }
-    this.quit();
-    this.fresh = true;
+    if (this.held === null) return;
+    this.held = null;
+    this.resuming = true;
     this.yt.playVideo();
   }
 
