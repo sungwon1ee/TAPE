@@ -704,8 +704,11 @@ function cut(paper: HTMLElement, w: number, h: number, tip: Point) {
   const mid = h / 2, below = tip[1] > mid, root = 10;
   const top: Point[] = [[0, h * 0.09], [w * 0.62, 0], [w, h * 0.07]], bottom: Point[] = [[w * 0.98, h * 0.93], [w * 0.41, h], [w * 0.02, h * 0.94]];
   const right: Point[] = [], left: Point[] = [];
-  if (tip[0] > w) right.push([w * 0.994, mid - root], tip, [w * 0.986, mid + root]);
-  else if (tip[0] < 0) left.push([w * 0.013, mid + root], tip, [w * 0.007, mid - root]);
+  // The point grows from the edge that shows it widest. From the side, a tip almost straight above would leave only a thread.
+  const aside = Math.max(tip[0] - w, -tip[0]), beyond = below ? tip[1] - h : -tip[1];
+  const sideways = aside > 0 && aside / Math.hypot(aside, tip[1] - mid) > beyond / Math.hypot(beyond, tip[0] - w * (below ? 0.56 : 0.45));
+  if (sideways && tip[0] > w) right.push([w * 0.994, mid - root], tip, [w * 0.986, mid + root]);
+  else if (sideways) left.push([w * 0.013, mid + root], tip, [w * 0.007, mid - root]);
   else if (below) bottom.splice(1, 0, [w * 0.56 + root, h * 0.98], tip, [w * 0.56 - root, h * 0.985]);
   else top.splice(1, 0, [w * 0.45 - root, h * 0.03], tip, [w * 0.45 + root, h * 0.02]);
   const line = [...top, ...right, ...bottom, ...left];
