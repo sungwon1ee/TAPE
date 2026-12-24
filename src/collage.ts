@@ -13,7 +13,7 @@ function trim(poly: P[], axis: 0 | 1, at: number, sign: 1 | -1) {
 }
 
 /** Cuts the outline into small cells, so a sheet with ragged edges can bend. */
-export function sheet(outline: P[], w: number, h: number, height: (x: number, y: number) => number, N = 18) {
+export function sheet(outline: P[], w: number, h: number, height: (x: number, y: number) => number, N = 18, thickness = 0) {
   const pos: number[] = [], uv: number[] = [], nor: number[] = [], e = 0.02;
   const put = ([x, y]: P) => {
     pos.push(x, y, height(x, y));
@@ -34,6 +34,32 @@ export function sheet(outline: P[], w: number, h: number, height: (x: number, y:
       }
     }
   }
+  // Continue the cut edge down to the adhesive, following the very same
+  // grid intersections as the bent front. The perimeter runs counterclockwise.
+  if (thickness > 0) outline.forEach(([x, y], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length];
+    const dx = bx - x, dy = by - y, len = Math.hypot(dx, dy);
+    if (!len) return;
+    const cuts = [0, 1];
+    for (let k = 1; k < N; k++) {
+      const u = k / N - 0.5;
+      if (dx) cuts.push((u * w - x) / dx);
+      if (dy) cuts.push((u * h - y) / dy);
+    }
+    const side = (t: number, down: number) => {
+      const a = x + dx * t, b = y + dy * t;
+      pos.push(a, b, height(a, b) - down);
+      nor.push(dy / len, -dx / len, 0);
+      uv.push(a / w + 0.5, b / h + 0.5);
+    };
+    let prev = 0;
+    for (const t of cuts.sort((a, b) => a - b)) {
+      if (t - prev < 1e-7 || t > 1) continue;
+      side(prev, 0); side(prev, thickness); side(t, 0);
+      side(t, 0); side(prev, thickness); side(t, thickness);
+      prev = t;
+    }
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));

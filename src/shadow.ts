@@ -34,12 +34,14 @@ export function softShadows(renderer: THREE.WebGLRenderer) {
     if (mid < here - .07) { gap += here - mid; found += 1.; }
     if (found > 0.) {
       dir = first;
-      float blur = clamp(gap / found * .055, .035, 1.7), open = 0.;
+      // Never narrower than a few texels of the map, or their square edges show as steps.
+      float blur = clamp(gap / found * .055, .1, 1.7), open = 0.;
       for (int i = 0; i < ${filter}; i++) {
         float r = sqrt((float(i) + .5) / ${filter}.) * blur;
         float d = SUN_CM(textureLod(shadowMap, shadowCoord.xy + dir * r * toMap, 0.).r);
         dir = turn * dir;
-        open += step(here - .07 - r * 2., d);
+        // A blocker only just in front fades in: on a surface edge-on to the sun a hard test flips from texel to texel.
+        open += smoothstep(-.2, -.07, d - here + r * 2.);
       }
       shadow = open / ${filter}.;
     }

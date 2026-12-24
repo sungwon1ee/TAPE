@@ -259,6 +259,36 @@ export function age<M extends THREE.MeshStandardMaterial>(m: M, { edge = "#77736
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.45,.38),clamp(lying,0.,1.));
           metalnessFactor*=1.-clamp(lying*2.,0.,1.);
           roughnessFactor=min(1.,roughnessFactor+lying*1.2);
+          #ifdef LCD_PRINT
+            // The two masks are already filtered for distance. Ink follows the
+            // key normal and wears through where the plastic has been scratched.
+            float wear = clamp(.04 + .17*grease + .8*cutIn + .08*(fine-.5), 0., .8);
+            float coverage = (ink.r + ink.g) * (1. - wear);
+            vec3 paint = vec3(.32,.315,.29) * ink.r
+                       + vec3(.11,.35,.145) * ink.g;
+            diffuseColor.rgb = diffuseColor.rgb*(1.-coverage) + paint*(1.-wear);
+            roughnessFactor = mix(roughnessFactor, .62, coverage);
+          #endif
+          #ifdef MOULDED_SHELL
+            // Satin ABS. The high points and frequently handled edges polish
+            // first. Keep cuts dull and avoid painting the grain into albedo.
+            float polish = clamp(.52*rubbed + .85*grease + .3*(patchy-.5), 0., 1.);
+            #ifdef LCD_PRINT
+              // Fine satin tooling on the display surround and key caps.
+              float satin = clamp(.85*roughnessFactor - .09*polish + .12*cutIn, .4, .8);
+              float relief = .31 - .12*polish;
+            #elif defined(CASSETTE_ABS)
+              // A finer mould than the camera, with a smoother hinged cover.
+              float relief = .74 - .35*polish;
+              float satin = clamp(.76*roughnessFactor - .11*polish + .16*cutIn, .34, .74);
+              diffuseColor.rgb *= 1. - .18*(1.-cutIn);
+            #else
+              float relief = .95 - .4*polish;
+              float satin = clamp(.72*roughnessFactor - .14*polish + .24*cutIn + .055*(fine-.5), .32, .78);
+            #endif
+            roughnessFactor = satin;
+            normal = normalize(mix(nonPerturbedNormal, normal, relief));
+          #endif
         }
         #include <lights_physical_fragment>`);
   };
@@ -280,6 +310,8 @@ function build() {
   const deep = (n: number) => new THREE.Vector2(n, n);
   // Turned and brushed metal stretches its highlights across the tool marks.
   const cut = { anisotropy: 0.75, anisotropyRotation: Math.PI / 2 };
+  const panel = age(std({ color: "#242528", roughness: 1, roughnessMap: at(scuffs, 0.2), normalMap: at(grain, 0.8), normalScale: deep(0.35) }), { edge: "#55534f", worn: 0.35, polish: 0.8, dust: 0.14 });
+  const key = age(std({ color: "#323336", roughness: 0.95, roughnessMap: at(scuffs, 0.4), normalMap: at(grain, 1.2), normalScale: deep(0.25) }), { edge: "#67645f", worn: 0.5, polish: 0.78, dust: 0.08 });
   return {
     body: age(std({ color: "#37383b", roughness: 1, roughnessMap: at(scuffs, 0.13), normalMap: at(grain, 1.05), normalScale: deep(0.42) }), { edge: "#5f5e5b", worn: 0.35, polish: 0.8, dust: 0.1 }),
     dark: age(std({ color: "#1a1b1c", roughness: 1, roughnessMap: at(scuffs, 0.17), normalMap: at(grain, 1.3), normalScale: deep(0.4) }), { edge: "#42413f", worn: 0.4, polish: 0.78, dust: 0.09 }),
@@ -291,10 +323,10 @@ function build() {
     steel: std({ color: "#bdb8ae", roughness: 0.42, metalness: 1, normalMap: at(marks, 5), normalScale: deep(0.3), vertexColors: true, anisotropy: 0.6, anisotropyRotation: Math.PI / 2 }),
     /** Stamped sheet, as inside the cassette holder. */
     sheet: std({ color: "#94918a", roughness: 0.75, roughnessMap: at(scuffs, 0.2), metalness: 1, normalMap: at(marks, 0.9), normalScale: deep(0.35), ...cut }),
-    panel: age(std({ color: "#242528", roughness: 1, roughnessMap: at(scuffs, 0.2), normalMap: at(grain, 0.8), normalScale: deep(0.35) }), { edge: "#55534f", worn: 0.35, polish: 0.8, dust: 0.14 }),
+    panel, lcdPanel: another(panel, 3),
     rubber: age(std({ color: "#171718", roughness: 0.93, normalMap: at(grain, 1.4), normalScale: deep(0.35), sheen: 0.35, sheenRoughness: 0.6, sheenColor: new THREE.Color("#6d6a66") }), { edge: "#35332f", worn: 0.4, polish: 0.8, dust: 0.08, scratched: 0.12 }),
     gloss: std({ color: "#08090a", roughness: 0.4, roughnessMap: at(prints, 0.16), clearcoat: 0.3, clearcoatRoughness: 0.25, clearcoatRoughnessMap: at(prints, 0.16) }),
-    key: age(std({ color: "#323336", roughness: 0.95, roughnessMap: at(scuffs, 0.4), normalMap: at(grain, 1.2), normalScale: deep(0.25) }), { edge: "#67645f", worn: 0.5, polish: 0.78, dust: 0.08 }),
+    key, lcdKey: another(key, 5),
     red: age(std({ color: "#a81a12", roughness: 0.8, roughnessMap: at(prints, 0.3), normalMap: at(grain, 1.6), normalScale: deep(0.1), clearcoat: 0.08, clearcoatRoughness: 0.5 }), { edge: "#d0584c", worn: 0.35, polish: 0.85, dust: 0.04, scratched: 0.25, grime: 0.6 }),
     strap: age(std({ color: "#3a3a3c", map: at(weave.color, 0.7), roughness: 0.94, normalMap: at(weave.normal, 0.7), normalScale: deep(0.7), sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color("#5c5a57") }), { worn: 0.15, polish: 1, dust: 0.18, scratched: 0, grime: 0.5 }),
     anodised: std({ color: "#17181a", roughness: 0.6, metalness: 0.7, normalMap: at(marks, 1.8), normalScale: deep(0.3), ...cut }),
@@ -314,7 +346,7 @@ const HEAD = 0.19;
 let head: THREE.BufferGeometry | undefined;
 
 /** A pan head with a real Phillips recess, facing +Z: rolled edge, turned crown, walls that lean in to a point, grime in the corners. */
-function screwHead() {
+export function screwHead() {
   if (head) return head;
   // The head is only 3.8 mm across. Keep enough samples for the recessed cross even at full zoom.
   const RINGS = 36, ROUND = 112;
@@ -411,4 +443,91 @@ export function lacquer(desk: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandar
   };
   desk.material.dispose();
   desk.material = m;
+}
+
+type Bulk = [min: number[], max: number[]][];
+/** The parts of the machine that keep the room's light off the desk, in cm above it. */
+const MACHINE: Bulk = [
+  [[-2.6, 0.1, -5.7], [2.6, 0.5, 5.8]], // the flat of the base, on its feet
+  [[-3, 0.35, -6.3], [3, 7, 6.5]], // shell
+  [[-3.9, 0.41, -2.35], [-2.9, 7.3, 6.35]], // LCD, shut
+  [[-2.8, 0.96, 6.4], [-0.4, 5.5, 7.6]], // battery
+  [[-2.4, 1.4, -9.8], [2.6, 6.6, -6.1]], // lens
+  [[2.9, 0.6, -4], [3.6, 6.5, 5]], // cassette door
+];
+const CASSETTE: Bulk = [[[-4, 0, -2.6], [4, 1.19, 2.6]]];
+/** How far from its middle each of them dims the desk, and how far a tape's middle is above it at rest. */
+const REACH = 24, TAPE_REACH = 9, TAPE_REST = 0.59;
+
+/** How much of the room each point of the desk still sees past `bulk`, from 0 to 255. */
+function openness(bulk: Bulk, reach: number, size: number) {
+  const RAYS = 72, open = new Uint8Array(size * size);
+  // One cosine-weighted set of directions for every texel leaves no speckle.
+  const rays = Array.from({ length: RAYS }, (_, i) => {
+    const r = Math.sqrt((i + 0.5) / RAYS), a = i * 2.39996;
+    return [r * Math.cos(a), Math.sqrt(1 - r * r), r * Math.sin(a)];
+  });
+  const hit = (x: number, z: number, d: number[]) => bulk.some(([lo, hi]) => {
+    let near = 0, far = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const from = k === 0 ? x : k === 1 ? 0 : z, a = (lo[k] - from) / d[k], b = (hi[k] - from) / d[k];
+      near = Math.max(near, Math.min(a, b));
+      far = Math.min(far, Math.max(a, b));
+    }
+    return near < far;
+  });
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = ((i + 0.5) / size * 2 - 1) * reach, z = ((j + 0.5) / size * 2 - 1) * reach;
+    open[j * size + i] = 255 * (1 - rays.filter((d) => hit(x, z, d)).length / RAYS);
+  }
+  return open;
+}
+
+/**
+ * Seats the machine and the tapes on the desk. Screen-space occlusion sees only the last
+ * centimetre or so, while a thing this size dims the room's light a hand's breadth around it.
+ * A tape carries its patch along, and the patch fades as it is lifted or tipped up.
+ * Call it after any other lighting is installed, so light already baked with the
+ * machine in place is not dimmed twice.
+ */
+export function ground(desk: THREE.Mesh<THREE.BufferGeometry, THREE.Material>, tapes: THREE.Object3D[]) {
+  const S = 96, machine = openness(MACHINE, REACH, S), cassette = openness(CASSETTE, TAPE_REACH, S);
+  const both = new Uint8Array(S * S * 2);
+  machine.forEach((v, i) => { both[i * 2] = v; both[i * 2 + 1] = cassette[i]; });
+  const seat = new THREE.DataTexture(both, S, S, THREE.RGFormat);
+  seat.minFilter = seat.magFilter = THREE.LinearFilter;
+  seat.needsUpdate = true;
+  // Where each tape lies and how firmly, then which way its long and short sides point.
+  const lies = tapes.map(() => new THREE.Vector4()), turns = tapes.map(() => new THREE.Vector4());
+  desk.onBeforeRender = () => tapes.forEach((tape, i) => {
+    const e = tape.matrixWorld.elements, lift = Math.max(0, e[13] - desk.matrixWorld.elements[13] - TAPE_REST);
+    let shown = true;
+    for (let o: THREE.Object3D | null = tape; o; o = o.parent) shown &&= o.visible;
+    lies[i].set(e[12], e[14], shown ? THREE.MathUtils.smoothstep(Math.abs(e[9]), 0.6, 1) * Math.exp(-lift / 1.6) : 0, 0);
+    turns[i].set(e[0], e[2], e[4], e[6]);
+  });
+  const m = desk.material, compile = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => key + ":ground";
+  m.onBeforeCompile = function (s, renderer) {
+    compile.call(this, s, renderer);
+    Object.assign(s.uniforms, { seat: { value: seat }, tapeLies: { value: lies }, tapeTurns: { value: turns } });
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vSeat;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSeat=(modelMatrix*vec4(position,1.)).xz;");
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", /* glsl */ `#include <common>
+        varying vec2 vSeat; uniform sampler2D seat; uniform vec4 tapeLies[${tapes.length}], tapeTurns[${tapes.length}];`)
+      .replace("#include <lights_fragment_maps>", /* glsl */ `#include <lights_fragment_maps>
+        {
+          vec2 at=vSeat/${(REACH * 2).toFixed(1)}, rim=smoothstep(.5,.36,abs(at));
+          float open=mix(1.,textureLod(seat,at+.5,0.).r,rim.x*rim.y);
+          for(int i=0;i<${tapes.length};i++){
+            vec2 d=vSeat-tapeLies[i].xy;
+            if(tapeLies[i].z<.01||dot(d,d)>${(TAPE_REACH ** 2).toFixed(1)}) continue;
+            at=vec2(dot(d,tapeTurns[i].xy),dot(d,tapeTurns[i].zw))/${(TAPE_REACH * 2).toFixed(1)};
+            open*=mix(1.,textureLod(seat,at+.5,0.).g,tapeLies[i].z*smoothstep(.5,.36,length(at)));
+          }
+          irradiance*=open; radiance*=open; clearcoatRadiance*=open;
+        }`);
+  };
 }

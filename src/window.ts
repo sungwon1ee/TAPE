@@ -6,7 +6,13 @@ import { canvas } from "./art";
  * behind a sheer curtain, so a highlight has something in it instead of being a
  * white rectangle. It only exists while a reflection is being photographed.
  */
+let pane: THREE.CanvasTexture | undefined;
 export function daylight(power: number) {
+  const map = pane ??= windowTexture();
+  return new THREE.Mesh(new THREE.PlaneGeometry(27, 37), new THREE.MeshBasicMaterial({ map, color: new THREE.Color(power, power, power), side: THREE.DoubleSide }));
+}
+
+function windowTexture() {
   const W = 540, H = 740;
   const [c, x] = canvas(W, H);
   const sky = x.createLinearGradient(0, 0, 0, H);
@@ -30,7 +36,7 @@ export function daylight(power: number) {
   x.filter = "none";
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.PlaneGeometry(27, 37), new THREE.MeshBasicMaterial({ map, color: new THREE.Color(power, power, power), side: THREE.DoubleSide }));
+  return map;
 }
 
 /** A cube photograph of the room from one point, leaving out whatever is in `hide`. */

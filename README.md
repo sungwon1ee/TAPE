@@ -12,6 +12,50 @@ A 3D Hi8 camcorder whose LCD plays forgotten YouTube home videos. `npm install`,
   `E` eject, `1`-`5` tapes, Esc full view.
 - Over the YouTube player go only the glass and the camcorder's own characters (`src/osd.ts`); tape noise appears between clips. YouTube's API policies forbid overlays on the player, so expect to drop these if the site has to pass a review.
 
+## Camera finish
+
+`src/reflections.ts` blends a local room capture into the specular
+response. The probe omits the machine itself and refreshes once the tapes
+settle or room assets change. The grain uses the existing mould texture.
+
+Screen-space occlusion in `src/film.ts` only dims the room's share of the light
+on a surface, since the sun casts its own shadows. `ground()` in `src/finish.ts`
+darkens the desk around the machine and every tape from a few boxes (`MACHINE`,
+`CASSETTE`); keep them in step with the outlines. A tape's patch follows it and
+fades as it is lifted.
+
+## Baked room lighting
+
+`src/bounce.ts` adds light traced ahead of time to the live sun. The room's part
+is small and ships inside the script. The camera's is 2 MB, so the first picture
+does not wait for it: it loads at low priority and fades in. If it is missing or
+does not match the model, the console says so and the room's light stays.
+
+Run `npm run bake` to regenerate both lighting assets, or `npm run bake:camera`
+for changes to the camera geometry, part order, paint or sun direction. The
+camera bake uses Node 24 and a C++17 compiler (`CXX` or `c++`). The viewer
+reads the saved data and needs no compiler.
+
+- `scripts/bake-light.mjs` writes `src/materials/bounce.bin`. It traces five
+  diffuse bounces against room proxies, averaging the foliage transmission.
+  The desk map includes the fixed chassis footprint. Moving objects sample
+  six directional irradiance grids at their current positions.
+- `scripts/bake-camera.mjs` builds the actual camcorder and sends its opaque
+  triangle positions and base pigments to `scripts/trace-camera.cpp`. The BVH
+  tracer takes 96 cosine-weighted paths per sample, up to two local bounces
+  and separate sun visibility rays. It stores RGB reflected light and
+  occlusion in `src/materials/camera-gi.bin` (gzip). Broad faces and long
+  bevels use a packed atlas. Fine details use existing vertex interpolation.
+  Instanced ribs cast shadows but receive only the room and live lighting.
+
+The LCD, cassette door, zoom ring and chassis are traced independently.
+The recording button and dial use their reference pose. Other moving keys
+receive socket shading and rely on live contact shadows for their travel.
+Baked colour transfer is fixed within each assembly. The live camera, LCD spill,
+sun and environment reflections still move. Five of the
+14 screen-space occlusion samples target shorter distances. No extra draw pass
+is required.
+
 ## Video scraper
 
 Collects short, barely watched home videos (2005–2012, 100 views or fewer) through the

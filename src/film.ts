@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mobile } from "./rendering";
+import { SUN_RANGE } from "./shadow";
 
 const FOCUS_SAMPLES = mobile ? 18 : 22;
 const AIR_STEPS = mobile ? 18 : 22;
@@ -23,8 +24,23 @@ export class Film {
   private quadCamera = new THREE.Camera();
   private still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  private occlusion = this.pass({ depth: this.scene.depthTexture, size: new THREE.Vector2(), inverse: new THREE.Matrix4(), scale: 1 }, `
+  private occlusion = this.pass({ depth: this.scene.depthTexture, size: new THREE.Vector2(), inverse: new THREE.Matrix4(), scale: 1,
+    world: new THREE.Matrix4(), sun: new THREE.Matrix4(), sunAt: new THREE.Vector3(), sunPower: 0, sunDepth: null as THREE.Texture | null, cookie: null as THREE.Texture | null }, `
     uniform sampler2D depth; uniform vec2 size; uniform mat4 inverse; uniform float scale;
+    uniform sampler2D sunDepth, cookie; uniform mat4 world, sun; uniform vec3 sunAt; uniform float sunPower;
+    float cm(float d){ return ${(SUN_RANGE.near * SUN_RANGE.far).toFixed(1)}/(${SUN_RANGE.far.toFixed(1)}-d*${(SUN_RANGE.far - SUN_RANGE.near).toFixed(1)}); }
+    // How much of the light on a surface comes from the room and not straight from
+    // the sun. A corner hides the room, but the sun has its own shadows already.
+    float roomShare(vec3 p, vec3 n, float spin){
+      vec3 at=(world*vec4(p,1.)).xyz, up=normalize(mat3(world)*n); float facing=dot(up,normalize(sunAt-at));
+      if(facing<=0.) return 1.;
+      vec4 s=sun*vec4(at+up*.1,1.); s.xyz/=s.w;
+      float here=cm(s.z), lit=0.; vec2 o=vec2(cos(spin),sin(spin))*.2/(here*.9);
+      for(int i=0;i<4;i++){ lit+=.25*step(here-.4,cm(textureLod(sunDepth,s.xy+o,0.).r)); o=vec2(-o.y,o.x); }
+      // A coarse mip of the leaves: this pass does not run again when only the wind moves.
+      lit*=facing*smoothstep(.5,.365,length(s.xy-.5))*textureLod(cookie,s.xy,5.).g;
+      return 2./(2.+sunPower*lit);
+    }
     vec3 at(vec2 uv){ vec4 p=inverse*vec4(vec3(uv,texture2D(depth,uv).r)*2.-1.,1.); return p.xyz/p.w; }
     void main(){
       vec3 p=at(vUv); vec2 px=1./size;
@@ -34,13 +50,18 @@ export class Film {
       float spin=6.2831*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))), dark=0.;
       for(int i=0;i<14;i++){
         float k=(float(i)+.5)/14., a=spin+float(i)*2.39996;
-        vec2 o=vec2(cos(a),sin(a))*sqrt(k)*min(scale/-p.z,90.)*px;
+        // Reuse five of the existing taps at a shorter radius to follow
+        // contacts on moving keys, door rails and the undersides of tapes.
+        float tight = (i % 3 == 0) ? 1. : 0.;
+        float radius = min(scale/-p.z,90.) * mix(1.,.16,tight);
+        vec2 o=vec2(cos(a),sin(a))*max(1.,sqrt(k)*radius)*px;
         vec3 v=at(vUv+o)-p; float len=length(v);
-        dark+=max(0.,dot(n,v)/(len+.02)-.12)*smoothstep(1.6,.3,len);
+        dark+=max(0.,dot(n,v)/(len+.02)-.12)*(1.-smoothstep(.3,1.6,len/mix(1.,.16,tight)))*(1.+.55*tight);
       }
       // Depth is too coarse for this on far walls, where it would only draw stripes.
       dark*=smoothstep(85.,60.,-p.z);
-      gl_FragColor=vec4(vec3(clamp(1.-dark/14.*2.6,0.,1.)),1.);
+      dark=clamp(dark/14.*2.6,0.,1.);
+      gl_FragColor=vec4(vec3(dark>0. ? 1.-dark*roomShare(p,n,spin) : 1.),1.);
     }`);
 
   // Light scattered toward the lens by the air, wherever the window lets sun in.
@@ -186,8 +207,15 @@ export class Film {
     this.renderer.render(scene, camera);
     // Only geometry writes depth. Moving leaves, airborne dust and the LCD picture do not.
     if (depthChanged) {
-      this.occlusion.uniforms.inverse.value.copy(camera.projectionMatrixInverse);
-      this.occlusion.uniforms.scale.value = (this.shade.height / 2) * camera.projectionMatrix.elements[5] * 1.1;
+      const o = this.occlusion.uniforms;
+      o.inverse.value.copy(camera.projectionMatrixInverse);
+      o.world.value.copy(camera.matrixWorld);
+      o.sun.value.copy(sun.light.shadow.matrix);
+      o.sunAt.value.copy(sun.light.position);
+      o.sunPower.value = sun.light.intensity;
+      o.sunDepth.value = sun.light.shadow.map?.depthTexture ?? null;
+      o.cookie.value = sun.cookie;
+      o.scale.value = (this.shade.height / 2) * camera.projectionMatrix.elements[5] * 1.1;
       this.draw(this.occlusion, this.shade);
     }
     const a = this.air.uniforms;

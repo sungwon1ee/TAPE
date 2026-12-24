@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "bake": "node scripts/bake-light.mjs && npm run bake:camera",
+    "bake:camera": "node --experimental-transform-types scripts/bake-camera.mjs",
     "dev": "vite --port 5188 --strictPort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

@@ -10,7 +10,8 @@ import { Deck, type Power } from "./deck";
 import { follow, plan, type Route } from "./route";
 import { flyer, paperTile } from "./flyer";
 import { Film } from "./film";
-import { lacquer } from "./finish";
+import { lacquer, ground } from "./finish";
+import { lightRoom, loadCamera, partShare } from "./bounce";
 import { TAPES, type TapeInfo } from "./library";
 import { Player } from "./player";
 import { Screen } from "./screen";
@@ -22,6 +23,7 @@ import { Glass } from "./glass";
 import { bareWalls, ROOM, surface } from "./room";
 import { mobile, RenderScale, trackMotion } from "./rendering";
 import { roomScene, Sun } from "./sun";
+import { BodyReflections } from "./reflections";
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const stage = $("#stage");
@@ -73,7 +75,7 @@ sweep.position.set(2, 60, -30.2);
 const desk = surface("oak", 180, 180, [4.6, 4.6], roomChanged);
 let posterUp = () => {};
 const hung = new Promise<void>((done) => { posterUp = done; });
-const wall = poster((print) => { dim(print); roomChanged(); posterUp(); });
+const wall = poster((print) => { dim(print); lightRoom(print); roomChanged(); posterUp(); });
 lacquer(desk);
 desk.rotation.x = -Math.PI / 2;
 desk.position.set(0, FLOOR, 40);
@@ -127,6 +129,17 @@ deck.insert(TAPES[0]);
 
 // Compile the off-screen materials together, including the LCD and the hidden sides of the tapes.
 // The poster can finish independently even if the thumbnail server is slow.
+const bodyReflections = new BodyReflections(cassettes.map(c => c.node), sun.light);
+const hiddenInRoom = [cam.group, sun.dust];
+lightRoom(cam.group, "camera");
+lightRoom(desk, "desk");
+ground(desk, cassettes.map(c => c.node));
+lightRoom(scene);
+loadCamera(cam).then(() => {
+  const seen = document.body.classList.contains("ready");
+  refreshScene = true;
+  gsap.to(partShare, { value: 1, duration: seen ? 1.2 : 0, onUpdate: () => { refreshScene = true; } });
+}).catch((error) => console.warn("Using room light only", error));
 await film.prepare(scene, camera);
 scene.add(wall);
 
@@ -930,11 +943,11 @@ function tick(now: number) {
   // Capture the room after the panel settles or a surface finishes loading.
   if (lcdAngle === lcdGoal && lcdAngle !== reflected && lcdAngle > 0.3) {
     reflected = lcdAngle;
-    glass.capture(renderer, scene, cam.anchors.screen.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0, 0, 1).transformDirection(cam.anchors.screen.matrixWorld), [cam.group, sun.dust]);
+    glass.capture(renderer, scene, cam.anchors.screen.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0, 0, 1).transformDirection(cam.anchors.screen.matrixWorld), hiddenInRoom);
   }
   // Likewise the lens, photographed when the viewer comes round to the front.
   const front = facingLens() > 0;
-  if (front && !lensSeen) cam.lensGlass.capture(renderer, scene, [cam.group, sun.dust]);
+  if (front && !lensSeen) cam.lensGlass.capture(renderer, scene, hiddenInRoom);
   lensSeen = front;
   spill.color.lerp(video ? player.tone : screen.tone, 1 - Math.exp(-5 * frameTime));
   spill.intensity += ((deck.lcdOpen && (video || screen.picture !== "off") ? 5 : 0) - spill.intensity) * (1 - Math.exp(-6.3 * frameTime));
@@ -944,6 +957,8 @@ function tick(now: number) {
   sun.light.shadow.needsUpdate = refreshScene || partsChanged;
   const poseChanged = refreshScene || partsChanged || viewChanged;
   film.render(scene, camera, now / 1000, focus, sun, rescaled || poseChanged || (view !== "screen" && deck.reelSpeed !== 0));
+  // The first capture needs the sun shadow map from the main view.
+  bodyReflections.update(renderer, scene, hiddenInRoom, now, refreshScene);
   refreshScene = false;
   // The player also has to be in the page while it loads, behind the opaque canvas.
   if (deck.power === "vtr" && (poseChanged || notesChanged)) {
