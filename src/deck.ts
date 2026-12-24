@@ -248,6 +248,7 @@ export class Deck {
     if (this.power !== "vtr" || !this.booted) return;
     this.level = this.player.changeVolume(by) / LOUDEST;
     this.volumeUntil = performance.now() + 1800;
+    if (by > 0 && this.player.onOrOff) this.say("USE DEVICE VOLUME");
   }
 
   /** Tape leaves the machine; returns what was inside. */
@@ -286,7 +287,8 @@ export class Deck {
     if (this.power === "off" || !this.booted) { s.picture = "off"; return s.print([]); }
     const lines: Line[] = [{ col: 0, row: LAST - 1, s: sign("▣"), align: "right" }];
     if (!this.tape && now % 1000 < 600) lines.push({ col: 0, row: 5, s: `${sign("▤")} ${sign("▲")}`, align: "center" });
-    if (now < this.noticeUntil) lines.push({ col: 0, row: 7, s: this.notice, align: "center" });
+    // The volume scale has row 7 to itself.
+    if (now < this.noticeUntil) lines.push({ col: 0, row: now < this.volumeUntil ? 4 : 7, s: this.notice, align: "center" });
     else if (this.showingVideo && this.player.mutedByBrowser) lines.push({ col: 0, row: 7, s: "TAP FOR SOUND", align: "center" });
     if (now < this.volumeUntil) {
       const level = Math.round(this.level * 10);

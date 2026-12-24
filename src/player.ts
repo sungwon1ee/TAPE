@@ -8,6 +8,10 @@ export const LOUDEST = 85;
 /** iPhones and iPads stop a clip whose sound comes on without a touch. */
 const TOUCH_FIRST = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
+/** On iPhones and iPads the page cannot set how loud a clip is, only whether it is heard: there this springs back to 1. */
+const probe = document.createElement("audio");
+probe.volume = 0.5;
+
 const W = 680, H = 510;
 /** Room above and below the footage where YouTube puts its title and logo. */
 const MARGIN = 130;
@@ -273,11 +277,16 @@ export class Player {
   }
 
   time() { return this.held ?? this.yt?.getCurrentTime?.() ?? 0; }
+
+  /** True where only the device's own keys set the loudness. */
+  get onOrOff() { return probe.volume !== 0.5; }
+
   changeVolume(by: number) {
-    this.volume = Math.max(0, Math.min(LOUDEST, this.volume + by));
+    this.volume = this.onOrOff ? (by > 0 ? LOUDEST : 0) : Math.max(0, Math.min(LOUDEST, this.volume + by));
     clearInterval(this.fade);
     this.yt?.setVolume?.(this.volume);
-    if (this.volume > 0 && !this.silent && this.clean && this.held === null) this.yt?.unMute?.();
+    if (this.volume === 0) this.yt?.mute?.();
+    else if (!this.silent && this.clean && this.held === null) this.yt?.unMute?.();
     return this.volume;
   }
 }
