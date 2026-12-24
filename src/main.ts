@@ -2,13 +2,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS3DRenderer } from "three/examples/jsm/renderers/CSS3DRenderer.js";
 import gsap from "gsap";
-import { loadFonts } from "./art";
+import { loadFonts, paperTile } from "./art";
 import { Camcorder, type PartName } from "./camcorder";
 import { makeCassette } from "./cassette";
 import { poster } from "./poster";
 import { Deck, type Power } from "./deck";
 import { follow, plan, type Route } from "./route";
-import { flyer, paperTile } from "./flyer";
 import { Film } from "./film";
 import { lacquer, ground } from "./finish";
 import { lightRoom, loadCamera, partShare } from "./bounce";
@@ -628,20 +627,7 @@ addEventListener("keyup", (e) => { if (keys[e.key] && !(e.target instanceof HTML
 // ---------------------------------------------------------------- what this place is
 const intro = $<HTMLDialogElement>("#intro");
 document.documentElement.style.setProperty("--grain", paperTile());
-let printed: Promise<void> | undefined;
-/** Opens at once, whatever becomes of its picture, which is printed the first time somebody needs it. */
-function handOut() {
-  if (!intro.open) intro.showModal();
-  const film = document.querySelector<HTMLVideoElement>(".art #tape video");
-  if (film && !matchMedia("(prefers-reduced-motion: reduce)").matches) film.play().catch(() => {});
-  printed ??= flyer($("#flyer-page"), $("#flyer-cut"), renderer, cam, scene.environment).then(() => {
-    setTimeout(() => $("#tape").remove(), 600); // the photograph has taken its place
-  }).catch((e) => {
-    console.warn("The flyer could not be printed", e);
-    printed = undefined; // tried again next time
-  });
-}
-$("#about").addEventListener("click", handOut);
+$("#about").addEventListener("click", () => intro.showModal());
 intro.addEventListener("close", () => sound.unlock());
 
 // ---------------------------------------------------------------- notes around the camera
@@ -981,14 +967,5 @@ renderer.setAnimationLoop(tick);
 await hung;
 for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
 document.body.classList.add("ready");
-setTimeout(() => {
-  // The cassette moves to the introduction, to turn there while the picture for it is developed.
-  const tape = document.querySelector("#loading #tape");
-  if (tape) {
-    $(".art").append(tape);
-    if (!intro.open) tape.querySelector("video")!.pause();
-  }
-  $("#loading").remove();
-}, 1000);
-if (intro.open) handOut(); // never reopen a sheet dismissed while loading
+setTimeout(() => $("#loading").remove(), 1000);
 if (import.meta.env.DEV) Object.assign(window, { unseen: { deck, player, cam, camera, swingLcd, turnDial, look, gsap, changeTape, renderer } });

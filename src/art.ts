@@ -85,6 +85,22 @@ export function grain(x: Ctx, w: number, h: number, strength = 0.12) {
   x.restore();
 }
 
+/** A small tile of paper: fibres and specks, close to white, to be multiplied over flat colour. */
+export function paperTile() {
+  let seed = 97;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const S = 256, [c, x] = canvas(S, S), d = x.createImageData(S, S);
+  for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 255 - rand() ** 2 * 20; d.data[i + 3] = 255; }
+  x.putImageData(d, 0, 0);
+  for (let i = 0; i < 90; i++) {
+    const px = rand() * S, py = rand() * S, a = rand() * 6.3, l = 5 + rand() * 14;
+    x.strokeStyle = rand() > 0.4 ? "rgba(90,75,45,.12)" : "rgba(255,255,255,.6)";
+    x.lineWidth = 0.7;
+    x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a) * l * 0.5 + rand() * 4, py + Math.sin(a) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+  }
+  return `url(${c.toDataURL()})`;
+}
+
 /** What a tired photocopier does to solid ink: pinholes, scratches and pale streaks. Cuts into whatever is on the canvas. */
 export function toner(x: Ctx, w: number, h: number, amount = 1) {
   x.save();

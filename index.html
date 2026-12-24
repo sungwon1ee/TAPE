@@ -24,8 +24,9 @@
         <div id="tape" aria-hidden="true"><img src="/src/loading/cassette.webp" width="960" height="800" alt="" /><video muted loop playsinline disablepictureinpicture></video></div>
       </div>
     </div>
+    <!-- Its two pictures come from scripts/flyer-art.ts. -->
     <dialog id="intro" autofocus aria-label="소개">
-      <div class="art" aria-hidden="true"><canvas id="flyer-page" width="1000" height="620"></canvas><canvas id="flyer-cut" width="1200" height="1000"></canvas></div>
+      <div class="art" aria-hidden="true"><img id="flyer-page" src="/src/loading/flyer-page.webp" width="1000" height="620" alt="" /><img id="flyer-cut" src="/src/loading/flyer-cut.webp" width="1200" height="1000" alt="" /></div>
       <div class="words">
         <p class="lead">이 캠코더는 2008년부터 2012년까지, 조회수 100회가 안 되는 유튜브 영상을 찾아줍니다.</p>
         <p>알고리즘으로는 절대 찾을 수 없는 영상들로 기억 속의 세상을 둘러보세요.</p>
@@ -59,17 +60,19 @@
         let seen = false;
         try { seen = localStorage.getItem("tape-intro") === "1"; } catch {}
         // The first tape, filmed from the 3D model, so it turns before there is an engine and never stalls while that starts.
-        const tape = document.getElementById("tape"), page = tape.parentElement, film = tape.querySelector("video");
+        const tape = document.getElementById("tape"), film = tape.querySelector("video");
         const roll = () => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) film.play().catch(() => {}); };
         film.addEventListener("playing", () => tape.classList.add("rolling"));
         film.muted = true;
-        film.src = window.GestureEvent ? "loading/cassette.mp4" : "loading/cassette.webm"; // Safari sees through one, the rest through the other
-        // There is only one. It turns on the sheet while that is being read. Moving it stops the film.
-        if (!seen) { sheet.querySelector(".art").append(tape); sheet.showModal(); }
-        roll();
+        const load = () => {
+          film.src = window.GestureEvent ? "loading/cassette.mp4" : "loading/cassette.webm"; // Safari sees through one, the rest through the other
+          roll();
+        };
+        // Behind the introduction nobody would see the tape turn, so it only starts if the room is still not ready by the end of it.
+        if (seen) load(); else sheet.showModal();
         sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
         sheet.addEventListener("close", () => {
-          if (page.isConnected) { page.append(tape); roll(); }
+          if (!film.src && !document.body.classList.contains("ready")) load();
           try { localStorage.setItem("tape-intro", "1"); } catch {}
         });
       }

@@ -94,19 +94,16 @@ html:has(body:not(.ready)), body:not(.ready) { background: #6f6e6b; }
 #tape video { visibility: hidden; }
 #tape.rolling video { visibility: visible; }
 #tape.rolling img { visibility: hidden; }
+/* The introduction has a picture of its own. */
+body:has(#intro[open]) #tape > * { visibility: hidden; }
 
 /* The sheet newcomers are handed: a photocopy, a cutting pasted over it and two sentences. */
 #intro { margin: auto; border: 0; outline: 0; width: min(380px, 100vw - 44px); max-height: calc(100dvh - 32px); overflow: hidden auto; padding: 0; color: var(--ink); background: var(--grain) 0 0 / 256px var(--paper); background-blend-mode: multiply; font: 500 15.5px/1.65 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; clip-path: polygon(0 0.5%, 58% 0, 100% 0.7%, 99.4% 99.4%, 40% 100%, 0.6% 99.2%); }
 #intro[open] { animation: laid 0.4s ease-out backwards; }
 #intro::backdrop { background: #1a0f0880; }
-.art { position: relative; background: #6f6e6b url("./loading/toner.webp") 50% 40% / 150%; }
-#flyer-page { display: block; width: 100%; }
-#flyer-cut { position: absolute; left: 8%; bottom: -13%; width: 84%; rotate: -3deg; filter: drop-shadow(0 2px 3px #0007); }
-/* Until the photograph of the camcorder is developed, the cassette keeps its place. */
-.art canvas { opacity: 0; transition: opacity 0.5s; }
-.art #tape { position: absolute; left: 4%; bottom: -30%; width: 98%; transition: opacity 0.35s 0.15s; }
-.art.printed canvas { opacity: 1; }
-.art.printed #tape { opacity: 0; }
+.art { position: relative; background: #6f6e6b; }
+#flyer-page { display: block; width: 100%; height: auto; }
+#flyer-cut { position: absolute; left: 8%; bottom: -13%; width: 84%; height: auto; rotate: -3deg; filter: drop-shadow(0 2px 3px #0007); }
 .words { padding: 38px 28px 28px; }
 #intro p { margin-bottom: 22px; text-wrap: pretty; }
 #intro .lead { font-size: 18px; font-weight: 700; line-height: 1.5; margin-bottom: 10px; }
